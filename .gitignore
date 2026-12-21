@@ -13,3 +13,6 @@ pins.json
 tls.json
 state.json
 .env.*
+
+*.pdb
+*.sqlite*

@@ -282,7 +282,7 @@ function tree() {
       if (fold) continue
       for (const u of members) {
         const b = document.createElement('div')
-        b.className = 'row member'
+        b.className = 'row member' + (media.talking(u.id) ? ' talk' : '')
         b.id = 'user' + u.id
         b.style.paddingLeft = level * 19 + 51 + 'px'
         b.innerHTML =
@@ -446,6 +446,20 @@ function verifyCertificate({ host, previous }) {
   }
 }
 bridge.on((kind, m) => {
+  if (kind === 'screen-pcm') return media.screenAudio(m)
+  if (kind === 'audio-ended') {
+    media.audioEnded()
+    return notice('App audio stopped. Restart sharing to choose another app.')
+  }
+  if (kind === 'open-dm') {
+    const key = 'dm:' + m
+    if (conversations.has(key)) selectChat(key)
+    else {
+      const u = state?.users.find((x) => x.uid === m)
+      if (u) openDM(u)
+    }
+    return
+  }
   if (kind === 'certificate-change') {
     verifyCertificate(m)
     return
@@ -469,6 +483,20 @@ bridge.on((kind, m) => {
     notice(m)
     return
   }
+  if (state?.history && m.t === 'threads') {
+    for (const peer of m.peers) conversations.set('dm:' + peer.uid, peer.label)
+    showLog()
+    return
+  }
+  if (state?.history && m.t === 'history') {
+    const el = $('logs'),
+      height = el.scrollHeight,
+      top = el.scrollTop
+    const older = pages.get(m.key)?.oldest > m.items[0]?.seq
+    mergeMessages(m.key, m.items, m.more)
+    if (older && m.key === tab) el.scrollTop = top + el.scrollHeight - height
+    return
+  }
   if (m.t === 'avatar' && state) {
     avatarCache.set(m.id, m.image)
     tree()
@@ -480,8 +508,15 @@ bridge.on((kind, m) => {
     return
   }
   if (m.t === 'state') {
-    const prev = me()
+    const prev = me(),
+      prior = state
     state = m
+    if (prev) {
+      const inRoom = m.users.filter((u) => u.room === me().room)
+      const wasHere = (u) => prior.users.find((x) => x.id === u.id && x.room === me().room)
+      if (prev.room !== me().room || inRoom.some((u) => !wasHere(u))) media.chime('join')
+      if (inRoom.some((u) => u.live && !wasHere(u)?.live)) media.chime('share')
+    }
     connecting = false
     if (!prev) {
       if (books[address] === address) {
@@ -490,6 +525,10 @@ bridge.on((kind, m) => {
       }
       bindKeys()
       publish()
+      if (state.history) {
+        send({ t: 'threads' })
+        log('server', 'This server saves channel and private messages.')
+      }
       if (deaf) send({ t: 'deafen', value: true })
       if (!state.protocol)
         notice('Update the server to 0.2.1 for profiles, private chat, pokes and deafen status.')
@@ -497,12 +536,13 @@ bridge.on((kind, m) => {
         notice('Update the server to 0.2.1 to share deafen status.')
     }
     if (!prev || prev.room !== me().room) {
+      if (prev) pages.delete(prev.room)
       requestOn = false
       pttDown = false
       selected = me().room
       selectChat(me().room, false)
       log('server', 'Joined ' + room(tab).name)
-      log(tab, 'Joined ' + room(tab).name)
+      if (!state.history) log(tab, 'Joined ' + room(tab).name)
     }
     if (prev?.live && !me().live) media.stopScreen()
     render()
@@ -511,7 +551,10 @@ bridge.on((kind, m) => {
     if (!me()?.live) media.stopScreen()
     notice(m.msg)
   }
-  if (m.t === 'chat') log(m.room, m.text, m.name)
+  if (m.t === 'chat' && state) {
+    incoming(m.room, m)
+    if (m.from !== me().id) media.chime('message')
+  }
   if (m.t === 'pong') $('ping').textContent = Date.now() - m.at + ' ms'
 })
 setInterval(() => {
@@ -553,11 +596,17 @@ $('share').onclick = async () => {
       '<label>Screen or window</label><select name="source">' +
         list.map((x) => '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>').join('') +
         '</select><label>Quality</label><select name="quality"><option>720p30</option><option>1080p30</option><option>1080p60</option></select><br>' +
-        check('Include all system audio (including calls)', 'audio', false),
+        '<label>Share audio</label><select name="audio"><option value="">No sound</option>' +
+        list
+          .filter((x) => x.id.startsWith('window:'))
+          .map((x) => '<option value="' + esc(x.id) + '">App · ' + esc(x.name) + '</option>')
+          .join('') +
+        '<option value="other-apps">System except TS Connect</option></select>' +
+        '<p class="hint">Choose a media app to keep other calls private. All tabs in a browser may be heard. System audio includes calls in other apps.</p>',
       'Start sharing',
       async (v) => {
         try {
-          await media.startScreen(v.source, !!v.audio, ...v.quality.split('p').map(Number))
+          await media.startScreen(v.source, v.audio, ...v.quality.split('p').map(Number))
         } catch (e) {
           media.stopScreen()
           send({ t: 'live', value: false })

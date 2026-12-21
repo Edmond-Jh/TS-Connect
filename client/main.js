@@ -1,6 +1,8 @@
 const {
   app,
   BrowserWindow,
+  Notification,
+  shell,
   ipcMain,
   dialog,
   desktopCapturer,
@@ -134,6 +136,60 @@ function connect(opts, expectedFingerprint) {
   })
 }
 app.whenReady().then(() => {
+  const appId = 'EdmondJh.TSConnect'
+  if (process.platform === 'win32') app.setAppUserModelId(appId)
+  let shortcutReady = false
+  function prepareNotifications() {
+    if (shortcutReady || process.platform !== 'win32') return
+    const link = path.join(
+      app.getPath('appData'),
+      'Microsoft',
+      'Windows',
+      'Start Menu',
+      'Programs',
+      'TS Connect.lnk',
+    )
+    if (fs.existsSync(link) && shell.readShortcutLink(link).appUserModelId !== appId) return
+    shortcutReady = shell.writeShortcutLink(link, fs.existsSync(link) ? 'update' : 'create', {
+      target: process.execPath,
+      args: app.isPackaged ? '' : '"' + app.getAppPath() + '"',
+      appUserModelId: appId,
+      toastActivatorClsid: '{2001795C-3AC9-4FAF-83F1-813C1D349AFE}',
+    })
+  }
+  require('./capture')(ipcMain, emit)
+  ipcMain.on('private-notification', (_, msg) => {
+    if (
+      !Notification.isSupported() ||
+      !msg ||
+      typeof msg.name !== 'string' ||
+      typeof msg.text !== 'string'
+    )
+      return
+    try {
+      prepareNotifications()
+    } catch {
+      win.flashFrame(true)
+    }
+    const connection = ws
+    const n = new Notification({
+      title: 'TS Connect · ' + msg.name.slice(0, 40),
+      body: msg.text.slice(0, 180),
+      silent: true,
+      icon: path.join(__dirname, 'logo.png'),
+    })
+    n.on('click', () => {
+      if (win.isDestroyed()) return
+      if (win.isMinimized()) win.restore()
+      win.show()
+      win.focus()
+      if (ws === connection) emit('open-dm', msg.from)
+    })
+    n.on('failed', () => {
+      if (!win.isDestroyed()) win.flashFrame(true)
+    })
+    n.show()
+  })
   folder = app.getPath('userData')
   const identity = folder + '/identity.bin'
   if (!fs.existsSync(identity)) {
@@ -170,7 +226,7 @@ app.whenReady().then(() => {
         (v) => v.id === chosen?.id,
       )
       if (!video || req.frame !== win.webContents.mainFrame) return cb({})
-      cb(chosen.audio ? { video, audio: 'loopback' } : { video })
+      cb({ video })
     } catch {
       cb({})
     }

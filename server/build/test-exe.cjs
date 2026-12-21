@@ -6,17 +6,18 @@ const assert = require('node:assert/strict'),
 const { spawn } = require('child_process'),
   WS = require('ws')
 const { once } = require('events')
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'TS Connect Test '))
-const exe = path.join(dir, 'TS-Connect-Server.exe')
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'TS Connect Test '))
+const dir = path.join(root, 'profile')
+let exe = path.join(root, 'TS-Connect-Server.exe')
 fs.copyFileSync(path.join(__dirname, 'out/TS-Connect-Server.exe'), exe)
 const read = (f) => JSON.parse(fs.readFileSync(path.join(dir, f)))
 const keys = crypto.generateKeyPairSync('ed25519')
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 let proc, fingerprint
 async function launch(first) {
-  proc = spawn(exe, ['--local'], {
+  proc = spawn(exe, ['--local', '--new'], {
     cwd: os.tmpdir(),
-    env: { SystemRoot: process.env.SystemRoot, Path: '' },
+    env: { TS_CONNECT_HOME: dir, SystemRoot: process.env.SystemRoot, Path: '' },
     windowsHide: true,
   })
   let log = ''
@@ -52,7 +53,10 @@ async function launch(first) {
     const owner = await send({ t: 'claim', key: read('data/state.json').key })
     assert.equal(owner.users[0].role, 'owner')
     await send({ t: 'create', name: 'Persistent' })
+    await send({ t: 'chat', text: 'Survives restart' })
   } else {
+    const saved = await send({ t: 'history', key: 'lobby' })
+    assert.equal(saved.items[0].text, 'Survives restart')
     assert.equal(state.name, 'Restart Test')
     assert.equal(state.users[0].role, 'owner')
     assert(state.rooms.some((r) => r.name === 'Persistent'))
@@ -69,6 +73,9 @@ async function test() {
     path.join(dir, 'config.json'),
     JSON.stringify({ ...read('config.json'), name: 'Restart Test', password: 'test-only' }),
   )
+  exe = path.join(root, 'new-folder', 'Server-Updated.exe')
+  fs.mkdirSync(path.dirname(exe))
+  fs.copyFileSync(path.join(__dirname, 'out/TS-Connect-Server.exe'), exe)
   await launch(false)
   console.log(
     'PASS single EXE, empty PATH, port 11000, config, login, owner, channel and TLS persistence',
@@ -78,11 +85,15 @@ async function test() {
     'data/fingerprint.txt',
     'data/state.json',
     'config.json',
-    'TS-Connect-Server.exe',
+    'data/history.sqlite',
   ])
     fs.unlinkSync(path.join(dir, file))
   fs.rmdirSync(path.join(dir, 'data'))
   fs.rmdirSync(dir)
+  fs.unlinkSync(exe)
+  fs.rmdirSync(path.dirname(exe))
+  fs.unlinkSync(path.join(root, 'TS-Connect-Server.exe'))
+  fs.rmdirSync(root)
 }
 test().catch((error) => {
   proc?.kill()

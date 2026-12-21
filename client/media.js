@@ -28,41 +28,102 @@ const media = (() => {
     master.gain.value = deaf ? 0 : prefs.outputGain / 100
     if (ctx.sinkId !== (prefs.output || '')) await ctx.setSinkId(prefs.output || '')
   }
-  function chime() {
-    const tone = ctx.createOscillator(),
-      v = ctx.createGain()
-    tone.connect(v)
-    v.connect(master)
-    tone.frequency.value = 740
-    v.gain.setValueAtTime(0.12, ctx.currentTime)
-    v.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.28)
-    tone.start()
-    tone.stop(ctx.currentTime + 0.3)
+  let wake
+  async function chime(type) {
+    await ctx.resume()
+    if (type === 'poke') {
+      try {
+        wake ??= fetch('wake.wav')
+          .then((r) => r.arrayBuffer())
+          .then((b) => ctx.decodeAudioData(b))
+        const src = ctx.createBufferSource()
+        src.buffer = await wake
+        src.connect(master)
+        src.start()
+        return
+      } catch {
+        wake = null
+      }
+    }
+    const notes = {
+      join: [
+        [494, 0],
+        [740, 0.09],
+      ],
+      share: [
+        [392, 0],
+        [587, 0.065],
+        [784, 0.14],
+        [988, 0.19],
+      ],
+      message: [
+        [932, 0],
+        [784, 0.065],
+      ],
+      poke: [
+        [659, 0],
+        [880, 0.12],
+        [1175, 0.26],
+      ],
+    }
+    for (const [hz, delay] of notes[type]) {
+      const tone = ctx.createOscillator(),
+        v = ctx.createGain(),
+        at = ctx.currentTime + delay
+      tone.connect(v)
+      v.connect(master)
+      tone.frequency.value = hz
+      v.gain.setValueAtTime(0, at)
+      v.gain.linearRampToValueAtTime(0.105, at + 0.008)
+      v.gain.exponentialRampToValueAtTime(0.0001, at + 0.34)
+      tone.start(at)
+      tone.stop(at + 0.35)
+    }
+  }
+  function quiet(id) {
+    clearTimeout(talk.get(id))
+    talk.delete(id)
+    $('user' + id)?.classList.remove('talk')
+    if (id === me()?.id) $('who').classList.remove('talk')
+  }
+  function speaking(id, samples) {
+    if (!samples.some((v) => Math.abs(v) > 0.04)) return
+    clearTimeout(talk.get(id))
+    $('user' + id)?.classList.add('talk')
+    if (id === me()?.id) $('who').classList.add('talk')
+    talk.set(
+      id,
+      setTimeout(() => quiet(id), 260),
+    )
   }
   function stop(kind) {
     const task = active.get(kind)
     if (task) {
       active.delete(kind)
-      task.reader.cancel().catch(() => {})
+      task.reader?.cancel().catch(() => {})
       task.src?.disconnect()
       task.dest?.stream.getTracks().forEach((t) => t.stop())
       if (task.encoder.state !== 'closed') task.encoder.close()
     }
   }
   function stopMic() {
+    quiet(me()?.id)
     micRequest++
     stop(1)
     micStream?.getTracks().forEach((t) => t.stop())
     micStream = null
   }
   function stopScreen() {
+    sessionId++
     stop(2)
     stop(4)
+    bridge.stopCapture()
     screenStream?.getTracks().forEach((t) => t.stop())
     screenStream = null
   }
   function reset() {
     sessionId++
+    for (const id of talk.keys()) quiet(id)
     stopMic()
     stopScreen()
     for (const g of gains.values()) g.disconnect()
@@ -74,7 +135,7 @@ const media = (() => {
   function pump(track, kind, config) {
     const isVideo = kind === 2
     const task = {}
-    if (!isVideo) {
+    if (kind === 1) {
       task.src = ctx.createMediaStreamSource(new MediaStream([track]))
       task.dest = ctx.createMediaStreamDestination()
       const level = ctx.createGain()
@@ -83,7 +144,7 @@ const media = (() => {
       level.connect(task.dest)
       track = task.dest.stream.getAudioTracks()[0]
     }
-    task.reader = new MediaStreamTrackProcessor({ track }).readable.getReader()
+    if (track) task.reader = new MediaStreamTrackProcessor({ track }).readable.getReader()
     function error(e) {
       if (active.get(kind) !== task) return
       if (kind === 1) {
@@ -107,6 +168,11 @@ const media = (() => {
     })
     active.set(kind, task)
     if (!isVideo) task.encoder.configure({ ...audio, bitrate: 96000 })
+    if (kind === 4) {
+      task.frames = 0
+      return
+    }
+    let samples
     let last = -Infinity
     ;(async () => {
       while (active.get(kind) === task) {
@@ -125,7 +191,13 @@ const media = (() => {
             const keyFrame = f.timestamp - last > 1500000
             if (keyFrame) last = f.timestamp
             task.encoder.encode(f, { keyFrame })
-          } else task.encoder.encode(f)
+          } else {
+            if (!samples || samples.length !== f.numberOfFrames)
+              samples = new Float32Array(f.numberOfFrames)
+            f.copyTo(samples, { format: 'f32-planar', planeIndex: 0 })
+            if (me()) speaking(me().id, samples)
+            task.encoder.encode(f)
+          }
         } finally {
           f.close()
         }
@@ -160,24 +232,33 @@ const media = (() => {
     send({ t: 'mute', value: false })
   }
   async function startScreen(id, sound, height, fps) {
+    stopScreen()
     const current = sessionId
     const room = me()?.room
     await ctx.resume()
-    await bridge.choose({ id, audio: sound })
+    if (current !== sessionId) return
+    await bridge.choose({ id })
     const stream = await navigator.mediaDevices.getDisplayMedia({
       video: { height: { max: height }, frameRate: { max: fps } },
-      audio: sound,
+      audio: false,
     })
     if (current !== sessionId || !room || room !== me()?.room) {
       stream.getTracks().forEach((t) => t.stop())
       return
     }
-    stopScreen()
     screenStream = stream
     const track = stream.getVideoTracks()[0]
     track.onended = () => {
       stopScreen()
       send({ t: 'live', value: false })
+    }
+    if (sound) {
+      pump(null, 4)
+      await bridge.capture(sound)
+      if (current !== sessionId || stream !== screenStream) {
+        bridge.stopCapture()
+        return
+      }
     }
     send({ t: 'live', value: true })
     pump(track, 2, {
@@ -186,7 +267,23 @@ const media = (() => {
       bitrate: height === 1080 ? 6500000 : 3000000,
       latencyMode: 'realtime',
     })
-    if (stream.getAudioTracks().length) pump(stream.getAudioTracks()[0], 4)
+  }
+  function screenAudio(bytes) {
+    const task = active.get(4)
+    if (!task || task.encoder.state !== 'configured' || task.encoder.encodeQueueSize > 5) return
+    const f = new AudioData({
+      format: 's16',
+      sampleRate: 48000,
+      numberOfFrames: 960,
+      numberOfChannels: 2,
+      timestamp: task.frames++ * 20000,
+      data: bytes,
+    })
+    try {
+      task.encoder.encode(f)
+    } finally {
+      f.close()
+    }
   }
   function receive(packet) {
     const kind = packet[0],
@@ -220,23 +317,10 @@ const media = (() => {
               if (at < now || at > now + 0.35) at = now + 0.045
               const src = ctx.createBufferSource()
               src.buffer = b
-              src.connect(mix(user.uid))
+              src.connect(mix(kind === 4 ? 'stream:' + user.uid : user.uid))
               src.start(at)
               clocks.set(k, at + b.duration)
-              if (
-                kind === 1 &&
-                !talk.has(id) &&
-                b.getChannelData(0).some((v) => Math.abs(v) > 0.04)
-              ) {
-                $('user' + id)?.classList.add('talk')
-                talk.set(
-                  id,
-                  setTimeout(() => {
-                    talk.delete(id)
-                    $('user' + id)?.classList.remove('talk')
-                  }, 240),
-                )
-              }
+              if (kind === 1) speaking(id, b.getChannelData(0))
             }
           } finally {
             f.close()
@@ -261,6 +345,9 @@ const media = (() => {
     stopScreen,
     reset,
     receive,
+    screenAudio,
+    audioEnded: () => stop(4),
+    talking: (id) => talk.has(id),
     output,
     mix,
     chime,

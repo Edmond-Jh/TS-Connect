@@ -1,1 +1,1 @@
-{"name":"ts-connect-server","version":"0.2.1","scripts":{"start":"node server.js"},"dependencies":{"ws":"8.23.4","selfsigned":"5.5.0"}}
+{"name":"ts-connect-server","version":"0.2.2","scripts":{"start":"node server.js"},"dependencies":{"ws":"8.23.4","selfsigned":"5.5.0"}}

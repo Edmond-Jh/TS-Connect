@@ -2,9 +2,9 @@ const fs = require('node:fs'),
   crypto = require('node:crypto'),
   https = require('node:https')
 const { WebSocketServer } = require('ws')
-const dir = process.env.DATA_DIR || './data'
+let dir = process.env.DATA_DIR || './data'
 fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-const file = dir + '/state.json'
+let file = dir + '/state.json'
 const id = () => crypto.randomUUID()
 const db = fs.existsSync(file)
   ? JSON.parse(fs.readFileSync(file))
@@ -42,6 +42,7 @@ function state() {
     send(s, {
       t: 'state',
       protocol: 2,
+      history: true,
       name,
       rooms: db.rooms,
       roles: db.roles,
@@ -49,7 +50,8 @@ function state() {
       me: s.user.id,
     })
 }
-let serial = 0
+let serial = 0,
+  history
 function connect(s) {
   const nonce = 'TSConnect/v1/' + crypto.randomBytes(32).toString('hex')
   const timer = setTimeout(() => s.terminate(), 30000)
@@ -134,6 +136,16 @@ function connect(s) {
     }
     const fail = (msg) => send(s, { t: 'error', msg })
     switch (m.t) {
+      case 'history': {
+        if (typeof m.key !== 'string' || (m.key !== u.room && !/^dm:[a-f0-9]{64}$/.test(m.key)))
+          return
+        if (m.before !== undefined && (!Number.isSafeInteger(m.before) || m.before < 1)) return
+        if (s.bufferedAmount < 1000000) send(s, history.page(u, m.key, m.before))
+        return
+      }
+      case 'threads':
+        send(s, { t: 'threads', peers: history.threads(u.uid) })
+        return
       case 'profile': {
         if (
           !label ||
@@ -174,24 +186,28 @@ function connect(s) {
           recipient: peer.user.name,
           text,
         }
+        if (m.t === 'dm' && !history.store(event))
+          return fail('Could not save your message. Check server storage.')
         send(peer, event)
         send(s, event)
         return
       }
       case 'ping':
         return send(s, { t: 'pong', at: m.at })
-      case 'chat':
-        if (typeof m.text === 'string' && m.text.trim())
-          for (const p of clients.values())
-            if (p.user.room === u.room)
-              send(p, {
-                t: 'chat',
-                room: u.room,
-                from: u.id,
-                name: u.name,
-                text: m.text.trim().slice(0, 1500),
-              })
+      case 'chat': {
+        if (typeof m.text !== 'string' || !m.text.trim()) return
+        const event = {
+          t: 'chat',
+          room: u.room,
+          from: u.id,
+          uid: u.uid,
+          name: u.name,
+          text: m.text.trim().slice(0, 1500),
+        }
+        if (!history.store(event)) return fail('Could not save your message. Check server storage.')
+        for (const p of clients.values()) if (p.user.room === u.room) send(p, event)
         return
+      }
       case 'deafen':
         if (typeof m.value !== 'boolean' || u.deafened === m.value) return
         u.deafened = m.value
@@ -260,8 +276,10 @@ function connect(s) {
     state()
   })
 }
-async function start() {
-  if (!fs.existsSync(file)) save()
+async function start(destination) {
+  if (fs.existsSync(file) && !fs.existsSync(dir + '/tls.json'))
+    throw Error('Missing data/tls.json. Restore the original server certificate.')
+  const fresh = !fs.existsSync(file)
   const pem = dir + '/tls.json'
   if (!fs.existsSync(pem)) {
     const { private: key, cert } = await require('selfsigned').generate(
@@ -275,6 +293,14 @@ async function start() {
     fs.writeFileSync(pem, JSON.stringify({ key, cert }), { mode: 0o600, flag: 'wx' })
   }
   const tls = JSON.parse(fs.readFileSync(pem))
+  if (fresh) save()
+  if (destination) {
+    const path = require('node:path')
+    fs.renameSync(path.dirname(dir), destination)
+    dir = path.join(destination, 'data')
+    file = path.join(dir, 'state.json')
+  }
+  history = require('./history')(dir)
   const fingerprint = new crypto.X509Certificate(tls.cert).fingerprint256
   const server = https.createServer(tls, (_, res) => res.end('TS Connect'))
   const wss = new WebSocketServer({ server, maxPayload: 2000000 })
@@ -300,8 +326,9 @@ async function start() {
       console.warn('Use the SHA256 printed below. Could not save fingerprint.txt:', error.message)
     }
     console.log(name, 'TCP', server.address().port, 'SHA256', fingerprint)
+    console.log('Server data:', dir)
     console.log(
-      'TS Connect Server 0.2.1 | Listening on',
+      'TS Connect Server 0.2.2 | Listening on',
       bind,
       '| Max users:',
       process.env.MAX_USERS || 50,
@@ -320,4 +347,5 @@ async function start() {
     console.log('Keep the owner key private. Press Ctrl+C to stop.')
   })
 }
-start()
+module.exports = start
+if (require.main === module) start()

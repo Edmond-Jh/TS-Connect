@@ -16,11 +16,11 @@ function adjust(u) {
     value = { ...original }
   let saved = false
   modal(
-    'Volume · ' + u.name,
-    range('Voice & stream', 'volume', value.volume) +
+    'Voice volume · ' + u.name,
+    range('Voice', 'volume', value.volume) +
       '<br>' +
-      check('Mute this user locally', 'silent', value.muted) +
-      '<p class="hint">Only affects what you hear.</p>',
+      check('Mute voice', 'silent', value.muted) +
+      '<p class="hint">Right-click a shared screen to adjust its audio separately.</p>',
     'Save',
     () => {
       saved = true
@@ -53,12 +53,18 @@ function userMenu(e, u, info) {
           [
             'Poke',
             () =>
-              modal(
-                'Poke · ' + u.name,
-                input('Message (optional)', 'text', '', 'text', 'maxlength="180"'),
-                'Poke',
-                (v) => send({ t: 'poke', id: u.id, uid: u.uid, text: v.text }),
-              ),
+              state?.protocol !== 2
+                ? notice('Update the server for pokes.')
+                : modal(
+                    'Poke · ' + u.name,
+                    input('Message (optional)', 'text', '', 'text', 'maxlength="180"'),
+                    'Poke',
+                    (v) => {
+                      if (!state?.users.some((x) => x.uid === u.uid && x.id === u.id))
+                        return notice('User offline')
+                      send({ t: 'poke', id: u.id, uid: u.uid, text: v.text })
+                    },
+                  ),
           ],
           ['Adjust volume…', () => adjust(u)],
           [
@@ -69,6 +75,51 @@ function userMenu(e, u, info) {
   if (me().role === 'owner' && u !== me()) options.push(['Assign role', () => assign(u)])
   menu(e, [['User information', info], ...options])
 }
+const pokeQueue = []
+function showPoke() {
+  if (!state || dialog.open || !pokeQueue.length) return
+  const m = pokeQueue.shift()
+  releaseTalk()
+  modal(
+    m.name + ' poked you',
+    '<p dir="auto" style="overflow-wrap:anywhere">' + esc(m.text || 'Hey! Wake up!') + '</p>',
+    'Reply',
+    () => {
+      const u = state?.users.find((x) => x.uid === m.from)
+      if (u) openDM(u)
+      else notice('User offline')
+    },
+  )
+}
+document.querySelector('dialog').addEventListener('close', () => setTimeout(showPoke, 0))
+const pages = new Map()
+function loadPage(key, older = false) {
+  if (!state?.history || key === 'server') return
+  const page = pages.get(key)
+  if (older && (!page?.more || page.loading)) return
+  if (!older && page?.loaded) return
+  if (page) page.loading = true
+  send({ t: 'history', key, before: older ? page.oldest : undefined })
+}
+function mergeMessages(key, items, more) {
+  let page = pages.get(key)
+  if (!page) {
+    page = { rows: new Map(), more: false, oldest: Infinity }
+    pages.set(key, page)
+  }
+  for (const item of items) page.rows.set(item.seq, item)
+  if (more !== undefined) {
+    page.loaded = true
+    page.loading = false
+    if (!items.length || items[0].seq <= page.oldest) page.more = more
+    page.oldest = Math.min(page.oldest, items[0]?.seq ?? Infinity)
+  }
+  if (tab === key) showLog()
+}
+function incoming(key, m) {
+  if (state.history && m.seq) mergeMessages(key, [m])
+  else log(key, m.text, m.name)
+}
 function receiveSocial(m) {
   const mine = m.from === me().uid,
     peer = mine ? m.to : m.from,
@@ -78,21 +129,10 @@ function receiveSocial(m) {
       (mine ? 'You poked ' + label : label + ' poked you') + (m.text ? ' · ' + m.text : '')
     notice(text)
     if (!mine) {
+      media.chime('poke')
+      pokeQueue.push(m)
+      showPoke()
       controls.attention()
-      media.chime()
-      if (!dialog.open) {
-        releaseTalk()
-        modal(
-          label + ' poked you',
-          '<p dir="auto" style="overflow-wrap:anywhere">' + esc(m.text || 'Poke!') + '</p>',
-          'Reply',
-          () => {
-            const u = state?.users.find((x) => x.uid === peer)
-            if (u) openDM(u)
-            else notice('User offline')
-          },
-        )
-      }
     }
     return
   }
@@ -102,11 +142,17 @@ function receiveSocial(m) {
     unread.set(k, (unread.get(k) || 0) + 1)
     controls.attention()
   }
-  log(k, m.text, m.name)
+  incoming(k, m)
+  if (!mine) {
+    media.chime('message')
+    if (prefs.notifications) controls.notify({ name: m.name, text: m.text, from: m.from })
+  }
   if (tab !== k) showLog()
 }
 function resetChats() {
   conversations.clear()
+  pages.clear()
+  pokeQueue.length = 0
   drafts.clear()
   unread.clear()
   avatarCache.clear()
@@ -120,6 +166,7 @@ function selectChat(k, focus = true) {
     $('message').value = drafts.get(k) || ''
   }
   tab = k
+  loadPage(k)
   unread.delete(k)
   showLog()
   $('tabs').querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -134,7 +181,33 @@ function openDM(u) {
 function showLog() {
   const direct = tab.startsWith('dm:'),
     partner = direct && state?.users.find((u) => u.uid === tab.slice(3))
-  $('logs').innerHTML = (logs[tab] || []).join('<br>')
+  const page = pages.get(tab)
+  const lines = page
+    ? [...page.rows.values()]
+        .sort((a, b) => a.seq - b.seq)
+        .map(
+          (m) =>
+            '<small title="' +
+            esc(new Date(m.at).toLocaleString()) +
+            '">' +
+            esc(
+              new Date(m.at).toLocaleString([], {
+                month: 'short',
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+              }),
+            ) +
+            '</small><b>' +
+            esc(m.name) +
+            '</b>  <bdi>' +
+            esc(m.text) +
+            '</bdi>',
+        )
+    : logs[tab] || []
+  $('logs').innerHTML =
+    (page?.more ? '<button id="older">Load older messages</button><br>' : '') + lines.join('<br>')
+  if ($('older')) $('older').onclick = () => loadPage(tab, true)
   $('logs').scrollTop = $('logs').scrollHeight
   $('message').disabled = !state || tab === 'server' || (direct && !partner)
   $('message').placeholder = !state
@@ -255,12 +328,53 @@ function stage(box) {
     fit.onclick = () => {
       fit.textContent = cell.classList.toggle('crop') ? 'Fit entire screen' : 'Fill frame'
     }
+    if (u !== me()) {
+      cell.oncontextmenu = (e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        document.querySelectorAll('.streamMixer').forEach((el) => el.remove())
+        const key = 'stream:' + u.uid
+        const v = { ...volumeOf(key) }
+        const panel = document.createElement('section')
+        panel.className = 'streamMixer'
+        panel.tabIndex = -1
+        panel.innerHTML =
+          '<strong>Stream audio · ' +
+          esc(u.name) +
+          '</strong>' +
+          range('Volume', 'streamGain', v.volume) +
+          check('Mute stream', 'streamMuted', v.muted)
+        cell.append(panel)
+        const rect = cell.getBoundingClientRect()
+        panel.style.left =
+          Math.max(0, Math.min(e.clientX - rect.left, rect.width - panel.offsetWidth)) + 'px'
+        panel.style.top =
+          Math.max(0, Math.min(e.clientY - rect.top, rect.height - panel.offsetHeight)) + 'px'
+        panel.querySelector('[name=streamGain]').oninput = (event) => {
+          v.volume = Number(event.target.value)
+          panel.querySelector('output').textContent = v.volume + '%'
+          setVolume(key, v)
+        }
+        panel.querySelector('[name=streamMuted]').onchange = (event) => {
+          v.muted = event.target.checked
+          setVolume(key, v)
+        }
+        panel.onkeydown = (e) => {
+          if (e.key === 'Escape') panel.remove()
+        }
+        panel.ondblclick = (e) => e.stopPropagation()
+        panel.focus()
+      }
+    }
     cell.append(view, count, fit, fullscreen)
     grid.append(cell)
   }
   for (const u of streams) {
     const view = $('screen' + u.id)
-    view.title = u.name + ' · Double-click for fullscreen'
+    view.title =
+      u.name +
+      ' · Double-click for fullscreen' +
+      (u === me() ? '' : ' · Right-click for stream volume')
     const count = view.parentElement.querySelector('.voiceCount')
     count.querySelector('b').textContent = members.length
     count.title = members.length + ' in voice · ' + room(me().room).name
@@ -269,6 +383,10 @@ function stage(box) {
   refreshFullscreenButtons()
   return true
 }
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('.streamMixer'))
+    document.querySelectorAll('.streamMixer').forEach((el) => el.remove())
+})
 function bookmarks() {
   const entries = Object.keys(books)
   if (state) modal('Bookmarks', '<div id="saved"></div>', null)

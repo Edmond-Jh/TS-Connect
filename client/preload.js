@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer: i } = require('electron')
 contextBridge.exposeInMainWorld('controls', {
   bindings: (v) => i.invoke('bindings', v),
+  notify: (m) => i.send('private-notification', m),
   attention: () => i.send('attention'),
 })
 contextBridge.exposeInMainWorld('bridge', {
@@ -11,5 +12,7 @@ contextBridge.exposeInMainWorld('bridge', {
   quit: () => i.send('quit'),
   send: (v) => i.send('send', v),
   list: () => i.invoke('list'),
+  capture: (id) => i.invoke('start-audio', id),
+  stopCapture: () => i.send('stop-audio'),
   choose: (v) => i.invoke('choose', v),
 })

@@ -5,6 +5,7 @@ const prefs = {
   output: '',
   inputGain: 100,
   outputGain: 100,
+  notifications: true,
   echo: true,
   noise: true,
   agc: true,
@@ -184,7 +185,8 @@ function setup(first = false, section = 'Profile') {
       'text',
       'required maxlength="32" placeholder="How should others see you?"',
     ) +
-    '<p class="hint">Your profile appears on every server you join.</p>'
+    '<p class="hint">Your profile appears on every server you join.</p>' +
+    check('Windows notifications for private messages', 'notifications', prefs.notifications)
   const audio =
     '<div class="grid"><div><label>Microphone</label><select name="input"></select>' +
     range('Input level', 'inputGain', prefs.inputGain) +
@@ -361,7 +363,7 @@ function setup(first = false, section = 'Profile') {
       page('Profile')
       return error('Enter a nickname.')
     }
-    const next = { ...prefs, name: v.name.trim(), image: photo }
+    const next = { ...prefs, name: v.name.trim(), image: photo, notifications: !!v.notifications }
     if (!first) {
       if (v.mode === 'ptt' && !bindings.ptt) {
         page('Audio')

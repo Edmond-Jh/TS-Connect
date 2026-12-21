@@ -300,3 +300,27 @@ output {
 #home .actions {
   margin-top: 12px;
 }
+.streamMixer {
+  position: absolute;
+  z-index: 3;
+  width: min(262px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 16px;
+  border: 1px solid #494c60;
+  background: #202128;
+  color: #f1f2fc;
+  box-shadow: 0 10px 24px #0007;
+  border-radius: 12px;
+  outline: none;
+  overflow-wrap: anywhere;
+}
+.streamMixer input[type='range'] {
+  width: 100%;
+  margin: 12px 0;
+  accent-color: #7984ff;
+}
+#older {
+  margin: 0 auto 8px;
+  color: #b1b8ff;
+}

@@ -14,13 +14,13 @@ TS Connect is a self-hosted voice chat and screen sharing app for Windows. Run a
 
 | OS | App | Download | Downloads | VirusTotal |
 | :-- | :-- | :-- | :--: | :--: |
-| Windows | Client | [![Portable x64 ZIP](https://img.shields.io/badge/Portable-x64%20ZIP-5865F2?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.1/TS-Connect-Client-0.2.1-Windows-x64.zip) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.1/TS-Connect-Client-0.2.1-Windows-x64.zip?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/8301511bc16c002c5842f5e62012ced48ecf8def402bd37385969a3480c73a1f) |
-| Windows | Server | [![Standalone x64 EXE](https://img.shields.io/badge/Standalone-x64%20EXE-1679AF?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.1/TS-Connect-Server-0.2.1.exe) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.1/TS-Connect-Server-0.2.1.exe?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/41046a36a1a287477b5de8c6f0b75dcabacc70e49be8eaa0717f15c15ab1ad8e) |
-| Linux | Server | [![Docker tar.gz](https://img.shields.io/badge/Docker-tar.gz-16856B?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.1/TS-Connect-Server-0.2.1-Linux.tar.gz) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.1/TS-Connect-Server-0.2.1-Linux.tar.gz?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/fc7a2488f68420596128618ad7a939a3a97dd554cc114aa1c6a99d4793874f45) |
+| Windows | Client | [![Portable x64 ZIP](https://img.shields.io/badge/Portable-x64%20ZIP-5865F2?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.2/TS-Connect-Client-0.2.2-Windows-x64.zip) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.2/TS-Connect-Client-0.2.2-Windows-x64.zip?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/23cfc60ea1f78e988bf1f4b884e7ee95afda22770bf70441ef5257e9d87a5bf9) |
+| Windows | Server | [![Standalone x64 EXE](https://img.shields.io/badge/Standalone-x64%20EXE-1679AF?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.2/TS-Connect-Server-0.2.2.exe) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.2/TS-Connect-Server-0.2.2.exe?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/14a2dddbb95a3918b30f90fe10887e5b42418eb61a7b934908670183c2e017e3) |
+| Linux | Server | [![Docker tar.gz](https://img.shields.io/badge/Docker-tar.gz-16856B?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.2/TS-Connect-Server-0.2.2-Linux.tar.gz) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.2/TS-Connect-Server-0.2.2-Linux.tar.gz?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/13632064b88c601a92d936eb578035a5c47010ce69e804f064a5a160507f32f3) |
 
 VirusTotal links look up existing reports by SHA-256. A report may be unavailable for a new file.
 
-[Release notes and checksums](https://github.com/Edmond-Jh/TS-Connect/releases/tag/v0.2.1) · [All releases](https://github.com/Edmond-Jh/TS-Connect/releases)
+[Release notes and checksums](https://github.com/Edmond-Jh/TS-Connect/releases/tag/v0.2.2) · [All releases](https://github.com/Edmond-Jh/TS-Connect/releases)
 
 ## Try it locally
 
@@ -38,6 +38,7 @@ Open a second PowerShell window at the repository root and start the Windows cli
 ```powershell
 cd client
 npm ci
+.\build-audio.ps1
 npm start
 ```
 
@@ -48,11 +49,16 @@ Choose a nickname and avatar, then connect to `127.0.0.1`. Compare the SHA-256 f
 - Double-click a channel to join it. Right-click a channel to manage its subchannels.
 - Choose **Share Screen** to stream a window or display. The full image fits inside the stream panel. The top-right counter shows voice channel members. Use the bottom-right button or double-click for fullscreen. Press Esc to return.
 - Double-click a user to open a private chat. Right-click for pokes, local mute and volume controls.
+- Right-click a stream to adjust its volume or mute it independently of the speaker.
+- Under **Share audio**, choose a media app to exclude calls from other apps. All browser tabs in the same process tree may be audible. **System except TS Connect** includes calls from other apps. Process audio requires Windows build 20348 or newer. Unsupported systems can share silently.
+- The channel and private tabs restore saved messages. Select **Load older messages** for earlier pages. Incoming private messages can show a Windows notification with a preview. This creates a TS Connect Start menu shortcut on first use. Disable notifications under **Settings → Profile**.
 - Choose audio devices and push-to-talk in **Settings → Audio**. Set shortcuts for mute, deafen and stop sharing under **Keybinds**.
 
 ## Server upgrades
 
-Keep the original `data/` directory and `config.json` alongside the Windows executable. The certificate and private key live in `data/tls.json`. Starting in a fresh directory generates a different certificate.
+For the first upgrade to 0.2.2, stop the old Windows server and back up `config.json` and `data`. Launch the new executable beside those files, or enter the old folder when prompted. Type **NEW** only to create a different identity. The old files remain in place.
+
+The active profile now lives under `%LOCALAPPDATA%\TS Connect Server`. The console prints the active data path. Keep using the same Windows account. Future executable moves preserve the certificate, settings, channels, messages and roles. A firewall rule may still depend on the executable path. To host separate instances, set a distinct `TS_CONNECT_HOME` per instance.
 
 If the client shows **Verify server change**, check the address and confirm the change with the owner. For an intentional change, get the full SHA-256 from the owner over a trusted channel. The server prints it at startup and writes a public copy to `data/fingerprint.txt`. Paste that value and select **Verify and reconnect**. The client updates the saved fingerprint for that address after a successful login.
 
@@ -67,7 +73,7 @@ For Linux with Docker Compose, create `server/.env` and set `SERVER_PASSWORD` be
 | `PORT` | 11000 | External TCP port |
 | `MAX_USERS` | 50 | Connection limit |
 
-The standalone Windows server creates `config.json` and `data/` beside the executable. Use `--local` for loopback only. Back up the data directory before upgrades. It holds the TLS key, owner identity, role grants and channel tree.
+For a new Windows instance, launch the standalone server and type **NEW**. Use `--local` for loopback only. Set a password in the profile's `config.json` and restart before allowing public connections. Back up the entire profile while stopped.
 
 ## Windows server build
 
@@ -89,7 +95,7 @@ The build produces `server/build/out/TS-Connect-Server.exe`. The executable test
 
 The client encodes audio with Opus and video with VP8. The server forwards encoded packets over secure WebSockets. Packet loss can increase latency because the transport uses TCP.
 
-TLS protects each connection to the server. The server operator can access messages and media, including private messages. Chat history stays in client memory until disconnect. A client identifies itself with a local Ed25519 key. Keep the same Windows profile when upgrading to retain server permissions.
+TLS protects each connection to the server. The server operator can access messages and media, including private messages. Channel and private messages are saved in the server's `data/history.sqlite` until the operator removes them. New channel members can read that channel's history. Private history is only served to its two participants. Pokes and media are transient. A client identifies itself with a local Ed25519 key. Keep the same Windows profile when upgrading to retain server permissions.
 
 ## Third-party notices
 
