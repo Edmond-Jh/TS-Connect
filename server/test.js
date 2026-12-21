@@ -1,0 +1,87 @@
+const fs = require('fs'),
+  os = require('os'),
+  crypto = require('crypto'),
+  assert = require('assert/strict'),
+  WS = require('ws')
+const dir = fs.mkdtempSync(os.tmpdir() + '/tsc-')
+const server = require('child_process').spawn(process.execPath, ['server.js'], {
+  env: { ...process.env, BIND: '127.0.0.1', PORT: '0', DATA_DIR: dir, SERVER_PASSWORD: '' },
+  windowsHide: true,
+})
+server.stderr.pipe(process.stderr)
+const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+server.stdout.once('data', async (chunk) => {
+  const port = chunk.toString().match(/TCP (\d+)/)[1]
+  async function login(name) {
+    const s = new WS('wss://127.0.0.1:' + port, { rejectUnauthorized: false })
+    const keys = crypto.generateKeyPairSync('ed25519')
+    s.data = []
+    s.act = (t, args = {}) => s.send(JSON.stringify({ t, ...args }))
+    s.on('message', (buf, b) => {
+      if (b) return s.data.push(buf)
+      const m = JSON.parse(buf)
+      if (m.t === 'challenge')
+        s.act('login', {
+          name,
+          password: '',
+          pub: keys.publicKey.export({ format: 'der', type: 'spki' }).toString('base64'),
+          sig: crypto.sign(null, Buffer.from(m.nonce), keys.privateKey).toString('base64'),
+        })
+      if (m.t === 'state') s.state = m
+      s.data.push(m)
+    })
+    for (let i = 0; i < 100 && !s.state; i++) await wait(20)
+    assert(s.state)
+    return s
+  }
+  try {
+    const a = await login('A'),
+      b = await login('B'),
+      c = await login('C')
+    const key = JSON.parse(fs.readFileSync(dir + '/state.json')).key
+    a.act('claim', { key })
+    c.act('join', { id: 'afk' })
+    await wait(100)
+    b.act('claim', { key })
+    b.act('create', { name: 'forbidden' })
+    a.act('create', { name: 'Allowed', parent: 'one' })
+    a.act('role', { name: 'Voice only' })
+    await wait(100)
+    assert(a.state.rooms.some((r) => r.name === 'Allowed' && r.parent === 'one'))
+    assert(!a.state.rooms.some((r) => r.name === 'forbidden'))
+    assert.equal(b.data.filter((m) => m.t === 'error').length, 2)
+    a.act('assign', { id: b.state.me, role: a.state.roles.at(-1).id })
+    await wait(100)
+    b.act('live', { value: true })
+    b.act('mute', { value: false })
+    b.act('chat', { text: 'hello' })
+    b.send(Buffer.from([1, 0, 0, 0, 99, 42]))
+    b.send(Buffer.from([3, 0, 0, 0, 99, 42]))
+    await wait(150)
+    assert.equal(a.data.filter(Buffer.isBuffer).length, 1)
+    assert.equal(a.data.find(Buffer.isBuffer).readUInt32BE(1), b.state.me)
+    assert(a.data.some((m) => m.text === 'hello'))
+    assert(!c.data.some((m) => Buffer.isBuffer(m) || m.t === 'chat'))
+    assert.equal(JSON.parse(fs.readFileSync(dir + '/state.json')).key, null)
+    const peer = c.state.users.find((u) => u.id === c.state.me)
+    const target = { id: peer.id, uid: peer.uid }
+    b.act('profile', { name: 'New name', image: 'data:image/jpeg;base64,YQ==' })
+    b.act('dm', { ...target, text: 'private', name: 'spoofed' })
+    b.act('poke', { ...target, text: 'hello there' })
+    b.act('dm', { ...target, uid: 'wrong', text: 'stale' })
+    await wait(180)
+    for (const s of [b, c]) {
+      assert(s.data.some((m) => m.t === 'dm' && m.name === 'New name' && m.text === 'private'))
+      assert(s.data.some((m) => m.t === 'poke' && m.text === 'hello there'))
+      assert(!s.data.some((m) => m.text === 'stale'))
+    }
+    assert(!a.data.some((m) => ['dm', 'poke'].includes(m.t)))
+    assert(a.data.some((m) => m.t === 'avatar' && m.image === 'data:image/jpeg;base64,YQ=='))
+    assert(a.state.users.some((u) => u.name === 'New name'))
+    console.log('PASS profile, avatar, DM and poke isolation, stale recipient check')
+    console.log('PASS owner, roles, channels, chat and media isolation')
+  } finally {
+    server.kill()
+  }
+})
+setTimeout(() => server.kill(), 10000).unref()

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+    />
+    <title>TS Connect</title>
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="upgrade.css" />
+  </head>
+  <body>
+    <header>
+      <img src="logo.png" /><strong>TS Connect</strong><button id="connect">Connections</button
+      ><button id="favorites">Bookmarks</button><button id="permissions">Permissions</button
+      ><button id="settings">Settings</button><span class="space"></span><small>v0.2.0</small>
+    </header>
+    <nav>
+      <button id="open" class="primary" data-icon="plug">Connect</button
+      ><button id="leave" data-icon="unplug" title="Disconnect"></button><i></i
+      ><button id="mic" data-icon="mic-off">Unmute</button
+      ><button id="ears" data-icon="headphones" title="Deafen"></button
+      ><button id="share" data-icon="monitor-up">Share Screen</button><span class="space"></span
+      ><button id="add" data-icon="folder-plus" title="Create channel"></button
+      ><button id="role" data-icon="shield" title="Server permissions"></button
+      ><button id="config" data-icon="settings" title="Settings"></button>
+    </nav>
+    <main>
+      <aside>
+        <section class="label" id="treeTitle">BOOKMARKS</section>
+        <div id="tree"></div>
+      </aside>
+      <article id="detail"></article>
+    </main>
+    <section id="chat">
+      <div id="tabs"></div>
+      <div id="logs"></div>
+      <form id="composer">
+        <input
+          id="message"
+          maxlength="1500"
+          dir="auto"
+          placeholder="Connect to a server to chat"
+          autocomplete="off"
+        /><button data-icon="send-horizontal" title="Send"></button>
+      </form>
+    </section>
+    <footer>
+      <span id="status">Disconnected</span><span class="space"></span><span id="who"></span><i></i
+      ><span id="ping">— ms</span>
+    </footer>
+    <dialog>
+      <form id="form">
+        <h2 id="heading"></h2>
+        <div id="fields"></div>
+        <div class="actions">
+          <button type="button" id="cancel">Cancel</button
+          ><button class="primary" id="ok">Save</button>
+        </div>
+      </form>
+    </dialog>
+    <div id="menu" hidden></div>
+    <div id="toast" hidden></div>
+    <script src="icons.js"></script>
+    <script src="keys.js"></script>
+    <script src="media.js"></script>
+    <script src="settings.js"></script>
+    <script src="social.js"></script>
+    <script src="ui.js"></script>
+  </body>
+</html>

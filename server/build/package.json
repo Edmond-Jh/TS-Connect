@@ -1,0 +1,1 @@
+{"name":"ts-build","private":true,"dependencies":{"@esbuild/win32-x64":"0.28.2","esbuild":"0.28.2","node-win-x64":"26.15.1"}}

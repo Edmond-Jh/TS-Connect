@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512">
+  <title>TS Connect</title>
+  <path d="M108 76v7a29 29 0 0 1-29 29H65" fill="none" stroke="#969fff" stroke-width="9"/>
+  <rect x="51" y="104" width="25" height="16" rx="8" fill="#969fff"/>
+  <path d="M19 61v-5a45 45 0 0 1 90 0v5" fill="none" stroke="#5865f2" stroke-width="12"/>
+  <g fill="#5865f2">
+    <rect x="6" y="50" width="26" height="40" rx="11"/>
+    <rect x="96" y="50" width="26" height="40" rx="11"/>
+  </g>
+  <path fill="#f3f5ff" d="M38 63a26 26 0 1 1 15 23.6L36 100l2-20Z"/>
+</svg>

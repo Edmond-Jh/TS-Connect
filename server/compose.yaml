@@ -1,0 +1,14 @@
+services:
+  voice:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${PORT:-11000}:11000/tcp"
+    environment:
+      SERVER_NAME: "${SERVER_NAME:-TS Connect}"
+      SERVER_PASSWORD: "${SERVER_PASSWORD:-}"
+      MAX_USERS: "${MAX_USERS:-50}"
+    volumes:
+      - tsdata:/srv/ts/data
+volumes:
+  tsdata:

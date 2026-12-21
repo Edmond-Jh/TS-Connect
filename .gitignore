@@ -1,0 +1,15 @@
+node_modules/
+server/build/out/
+server/data/
+server/config.json
+.env
+
+*.log
+*.exe
+*.pem
+*.key
+identity.bin
+pins.json
+tls.json
+state.json
+.env.*

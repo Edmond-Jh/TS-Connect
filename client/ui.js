@@ -1,0 +1,512 @@
+const $ = (id) => document.getElementById(id),
+  send = (v) => bridge.send(v)
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';')
+const icon = (k) =>
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+  icons[k] +
+  '</svg>'
+const btn = (k, label = '') => icon(k) + esc(label)
+const dialog = document.querySelector('dialog'),
+  books = Object.assign(Object.create(null), JSON.parse(localStorage.books || '{}'))
+let state = null,
+  selected = null,
+  tab = 'server',
+  address = '',
+  deaf = false,
+  logs = {},
+  timer,
+  connecting = false
+const collapsed = new Set(),
+  me = () => state?.users.find((u) => u.id === state.me),
+  roleOf = (u) => state.roles.find((r) => r.id === u.role),
+  room = (id) => state.rooms.find((r) => r.id === id)
+function notice(msg) {
+  $('toast').hidden = false
+  $('toast').textContent = msg
+  clearTimeout(timer)
+  timer = setTimeout(() => ($('toast').hidden = true), 4200)
+  log('server', msg)
+}
+function log(k, text, name) {
+  const lines = (logs[k] ??= [])
+  lines.push(
+    '<small>' +
+      new Date().toLocaleTimeString([], { hour12: false }) +
+      '</small>' +
+      (name ? '<b>' + esc(name) + '</b>  ' : '') +
+      '<bdi>' +
+      esc(text) +
+      '</bdi>',
+  )
+  if (lines.length > 200) lines.shift()
+  if (tab === k) showLog()
+}
+function modal(title, body, ok, action) {
+  $('heading').textContent = title
+  $('fields').innerHTML = body
+  $('ok').hidden = !ok
+  $('ok').style.display = ok ? '' : 'none'
+  $('ok').textContent = ok
+  $('form').onsubmit = (e) => {
+    e.preventDefault()
+    if (!ok) return
+    const data = Object.fromEntries(new FormData(e.target))
+    dialog.close()
+    action(data)
+  }
+  if (!dialog.open) dialog.showModal()
+}
+$('cancel').onclick = () => dialog.close()
+const input = (title, k, value = '', type = 'text', extra = 'required') =>
+  '<label>' +
+  title +
+  '</label><input name="' +
+  k +
+  '" type="' +
+  type +
+  '" value="' +
+  esc(value) +
+  '" ' +
+  extra +
+  '>'
+const check = (title, k, on = true) =>
+  '<label class="check"><input type="checkbox" name="' +
+  k +
+  '" ' +
+  (on ? 'checked' : '') +
+  '>' +
+  title +
+  '</label>'
+function login(addr = localStorage.last || '') {
+  if (!state) $('detail').classList.remove('streaming')
+  const fields =
+    input(
+      'Server address',
+      'address',
+      addr,
+      'text',
+      'required placeholder="IP or hostname[:11000]"',
+    ) +
+    input('Server password', 'password', '', 'password', 'placeholder="Optional"') +
+    '<div style="margin-top:16px">' +
+    check('Save to bookmarks', 'save') +
+    '</div>'
+  function go(v) {
+    address = v.address.trim()
+    localStorage.last = address
+    v.name = prefs.name
+    if (v.save) {
+      books[address] ??= address
+      localStorage.books = JSON.stringify(books)
+    }
+    media.reset()
+    media.resume()
+    state = null
+    connecting = true
+    resetChats()
+    collapsed.clear()
+    bindKeys()
+    media.output().catch(() => notice('Choose another playback device.'))
+    render()
+    log('server', 'Connecting to ' + address + '…')
+    bridge.connect({ address, name: prefs.name, password: v.password })
+  }
+  if (state) return modal('Connect to server', fields, 'Connect', go)
+  $('detail').innerHTML =
+    '<form id="home"><div class="hero"><img src="logo.png"><div><h1>Connect to server</h1><p>Enter a TS Connect server address to join.</p></div></div>' +
+    fields +
+    '<div class="actions"><button class="primary">' +
+    btn('plug', connecting ? 'Connecting…' : 'Connect') +
+    '</button></div></form>'
+  $('home').onsubmit = (e) => {
+    e.preventDefault()
+    go(Object.fromEntries(new FormData(e.target)))
+  }
+}
+function menu(e, items) {
+  e.preventDefault()
+  e.stopPropagation()
+  const el = $('menu')
+  el.replaceChildren()
+  el.hidden = false
+  for (const [name, fn] of items) {
+    const b = document.createElement('button')
+    b.textContent = name
+    b.onclick = () => {
+      el.hidden = true
+      fn()
+    }
+    el.append(b)
+  }
+  el.style.left = Math.min(e.clientX, innerWidth - 220) + 'px'
+  el.style.top = Math.min(e.clientY, innerHeight - el.offsetHeight - 10) + 'px'
+}
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('#menu')) $('menu').hidden = true
+})
+function create(parent) {
+  modal(parent ? 'New subchannel' : 'New channel', input('Channel name', 'name'), 'Create', (v) =>
+    send({ t: 'create', parent, name: v.name }),
+  )
+}
+function assign(u) {
+  modal(
+    'Assign role · ' + u.name,
+    '<select name="role">' +
+      state.roles
+        .filter((r) => r.id !== 'owner')
+        .map(
+          (r) =>
+            '<option value="' +
+            esc(r.id) +
+            '" ' +
+            (r.id === u.role ? 'selected' : '') +
+            '>' +
+            esc(r.name) +
+            '</option>',
+        )
+        .join('') +
+      '</select>',
+    'Assign',
+    (v) => send({ t: 'assign', id: u.id, role: v.role }),
+  )
+}
+function permissions() {
+  const owner = me().role === 'owner'
+  modal(
+    'Server permissions',
+    state.roles
+      .map(
+        (r) =>
+          '<p>' +
+          esc(r.name) +
+          ' · ' +
+          [r.manage ? 'channels' : '', r.share ? 'screen share' : ''].filter(Boolean).join(', ') +
+          '</p>',
+      )
+      .join('') +
+      (owner
+        ? input('New role name', 'name') +
+          '<br>' +
+          check('Manage channels', 'manage', false) +
+          '<br>' +
+          check('Share screen', 'share') +
+          '<br><p>Right-click a user to assign a role.</p>'
+        : input('One-time owner key', 'key', '', 'password')),
+    owner ? 'Create role' : 'Use key',
+    (v) =>
+      send(
+        owner
+          ? { t: 'role', name: v.name, manage: !!v.manage, share: !!v.share }
+          : { t: 'claim', key: v.key.trim() },
+      ),
+  )
+}
+function join(id) {
+  if (id !== me().room) {
+    media.reset()
+    send({ t: 'join', id })
+  }
+}
+function tree() {
+  const el = $('tree'),
+    manage = roleOf(me()).manage
+  el.innerHTML =
+    '<div class="row root" id="root">' +
+    icon('server') +
+    '<b>' +
+    esc(state.name) +
+    '</b><span class="space"></span><small>' +
+    state.users.length +
+    '</small></div>'
+  $('root').onclick = () => {
+    selected = null
+    detail()
+  }
+  $('root').oncontextmenu = (e) =>
+    menu(e, [
+      ...(manage ? [['Create channel', () => create()]] : []),
+      ['Permissions', permissions],
+      ['Disconnect', bridge.quit],
+    ])
+  function walk(parent, level) {
+    for (const r of state.rooms.filter((r) => (r.parent || null) === parent)) {
+      const members = state.users.filter((u) => u.room === r.id),
+        has = members.length || state.rooms.some((v) => v.parent === r.id),
+        fold = collapsed.has(r.id)
+      const row = document.createElement('div')
+      row.className = 'row' + (me().room === r.id ? ' current' : '')
+      row.style.paddingLeft = level * 19 + 5 + 'px'
+      row.innerHTML =
+        (has ? icon(fold ? 'chevron-right' : 'chevron-down') : '<span style="width:16px"></span>') +
+        icon('volume-2') +
+        '<span>' +
+        esc(r.name) +
+        '</span><span class="space"></span><small>' +
+        members.length +
+        '</small>'
+      row.onclick = (e) => {
+        if (has && row.firstChild.contains(e.target)) {
+          fold ? collapsed.delete(r.id) : collapsed.add(r.id)
+          tree()
+        } else {
+          selected = r.id
+          detail()
+        }
+      }
+      row.ondblclick = () => join(r.id)
+      row.oncontextmenu = (e) =>
+        menu(e, [
+          ['Join channel', () => join(r.id)],
+          ...(manage
+            ? [
+                ['Create subchannel', () => create(r.id)],
+                [
+                  'Rename',
+                  () =>
+                    modal('Rename channel', input('Name', 'name', r.name), 'Rename', (v) =>
+                      send({ t: 'rename', id: r.id, name: v.name }),
+                    ),
+                ],
+                [
+                  'Delete channel',
+                  () =>
+                    modal('Delete channel?', esc(r.name), 'Delete', () =>
+                      send({ t: 'delete', id: r.id }),
+                    ),
+                ],
+              ]
+            : []),
+        ])
+      el.append(row)
+      if (fold) continue
+      for (const u of members) {
+        const b = document.createElement('div')
+        b.className = 'row member'
+        b.id = 'user' + u.id
+        b.style.paddingLeft = level * 19 + 51 + 'px'
+        b.innerHTML =
+          avatar(u) +
+          '<span>' +
+          esc(u.name) +
+          (u === me() ? ' (you)' : '') +
+          '</span>' +
+          (u.role === 'owner' ? icon('crown') : '') +
+          '<span class="space"></span>' +
+          (u.live ? '<b class="badge">LIVE</b>' : '') +
+          (volumeOf(u.uid).muted ? '<small class="localMuted">MUTED</small>' : '') +
+          (u.muted ? icon('mic-off') : '')
+        b.onclick = () => {
+          selected = u
+          detail()
+        }
+        b.ondblclick = () => (u === me() ? setup() : openDM(u))
+        b.oncontextmenu = (e) => userMenu(e, u, b.onclick)
+        el.append(b)
+      }
+      walk(r.id, level + 1)
+    }
+  }
+  walk(null, 0)
+}
+function detail() {
+  const box = $('detail'),
+    u =
+      typeof selected === 'object' && selected
+        ? state.users.find((x) => x.id === selected.id)
+        : null,
+    r = u ? null : room(selected)
+  const title = u?.name || r?.name || state.name
+  const rows = u
+    ? [
+        ['Channel', room(u.room).name],
+        ['Server role', roleOf(u).name],
+        ['Identity', u.uid],
+      ]
+    : r
+      ? [
+          ['Server', state.name],
+          ['Users', state.users.filter((x) => x.room === r.id).length],
+          ['Channel type', r.parent ? 'Subchannel' : 'Permanent'],
+        ]
+      : [
+          ['Address', address],
+          ['Online users', state.users.length],
+          ['Channels', state.rooms.length],
+          ['Your role', roleOf(me()).name],
+        ]
+  if (stage(box)) return
+  const content =
+    '<div class="banner">' +
+    (u ? avatar(u) : icon(r ? 'volume-2' : 'server')) +
+    '<div><small>' +
+    (u ? 'USER' : r ? 'VOICE CHANNEL' : 'SERVER') +
+    '</small><h1>' +
+    esc(title) +
+    '</h1></div><section class="wave">' +
+    Array.from(
+      { length: 36 },
+      (_, j) =>
+        '<em style="height:' +
+        (7 + Math.abs(Math.cos(j * 0.46) * Math.sin(j * 0.1)) * 62) +
+        'px"></em>',
+    ).join('') +
+    '</section></div>' +
+    '<div class="info"><div class="label">INFORMATION</div>' +
+    rows.map(([k, v]) => '<p>' + k + '<span>' + esc(v) + '</span></p>').join('') +
+    (r && r.id !== me().room
+      ? '<button class="primary" id="join">Join channel</button>'
+      : u && u !== me() && me().role === 'owner'
+        ? '<button class="primary" id="assign">Assign role</button>'
+        : '') +
+    '</div>'
+  if (box.dataset.last === content && box.querySelector('.banner')) return
+  box.dataset.last = content
+  box.innerHTML = content
+  if ($('join')) $('join').onclick = () => join(r.id)
+  if ($('assign')) $('assign').onclick = () => assign(u)
+}
+function render() {
+  for (const k of ['permissions', 'role', 'leave', 'mic', 'ears', 'share', 'add'])
+    $(k).disabled = !state
+  $('treeTitle').textContent = state ? 'Channels' : 'Bookmarks'
+  $('status').className = state ? 'online' : ''
+  $('status').innerHTML = btn(
+    'signal',
+    state ? 'Connected · ' + address : connecting ? 'Connecting…' : 'Disconnected',
+  )
+  $('who').innerHTML = state
+    ? avatar(me()) + esc(me().name + ' · ' + roleOf(me()).name)
+    : esc(prefs.name)
+  refreshMic()
+  $('share').innerHTML =
+    state && me().live ? btn('monitor-x', 'Stop sharing') : btn('monitor-up', 'Share Screen')
+  $('share').className = state && me().live ? 'danger' : ''
+  if (state) {
+    $('add').disabled = !roleOf(me()).manage
+    $('share').disabled = !roleOf(me()).share
+    tree()
+    detail()
+  } else {
+    bookmarks()
+    login()
+    $('ping').textContent = '— ms'
+  }
+  showLog()
+}
+bridge.on((kind, m) => {
+  if (kind === 'shortcut') {
+    shortcut(m)
+    return
+  }
+  if (kind === 'media') {
+    media.receive(m)
+    return
+  }
+  if (kind === 'closed') {
+    media.reset()
+    state = null
+    connecting = false
+    resetChats()
+    bindKeys()
+    dialog.close()
+    render()
+    notice(m)
+    return
+  }
+  if (m.t === 'avatar' && state) {
+    avatarCache.set(m.id, m.image)
+    tree()
+    detail()
+    return
+  }
+  if ((m.t === 'dm' || m.t === 'poke') && state) {
+    receiveSocial(m)
+    return
+  }
+  if (m.t === 'state') {
+    const prev = me()
+    state = m
+    connecting = false
+    if (!prev) {
+      if (books[address] === address) {
+        books[address] = state.name
+        localStorage.books = JSON.stringify(books)
+      }
+      bindKeys()
+      publish()
+      if (!state.protocol) notice('Older server. Update to 0.2.0 for avatars, messages and pokes.')
+    }
+    if (!prev || prev.room !== me().room) {
+      requestOn = false
+      pttDown = false
+      selected = me().room
+      selectChat(me().room, false)
+      log('server', 'Joined ' + room(tab).name)
+      log(tab, 'Joined ' + room(tab).name)
+    }
+    if (prev?.live && !me().live) media.stopScreen()
+    render()
+  }
+  if (m.t === 'error') {
+    if (!me()?.live) media.stopScreen()
+    notice(m.msg)
+  }
+  if (m.t === 'chat') log(m.room, m.text, m.name)
+  if (m.t === 'pong') $('ping').textContent = Date.now() - m.at + ' ms'
+})
+setInterval(() => {
+  if (state) send({ t: 'ping', at: Date.now() })
+}, 4000)
+$('composer').onsubmit = compose
+for (const b of document.querySelectorAll('[data-icon]'))
+  b.innerHTML = btn(b.dataset.icon, b.textContent)
+$('open').onclick = $('connect').onclick = () => {
+  login()
+  if (!state) $('home').elements.address.focus()
+}
+$('leave').onclick = () => bridge.quit()
+$('favorites').onclick = bookmarks
+$('role').onclick = $('permissions').onclick = permissions
+$('add').onclick = () => create()
+$('ears').onclick = () => {
+  deaf = !deaf
+  media.deafen(deaf)
+  $('ears').className = deaf ? 'danger' : ''
+  $('ears').title = deaf ? 'Undeafen' : 'Deafen'
+}
+$('mic').onclick = toggleMic
+$('settings').onclick = $('config').onclick = () => setup()
+$('share').onclick = async () => {
+  if (me().live) {
+    media.stopScreen()
+    send({ t: 'live', value: false })
+    return
+  }
+  try {
+    const list = await bridge.list()
+    modal(
+      'Share screen',
+      '<label>Screen or window</label><select name="source">' +
+        list.map((x) => '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>').join('') +
+        '</select><label>Quality</label><select name="quality"><option>720p30</option><option>1080p30</option><option>1080p60</option></select><br>' +
+        check('Include all system audio (including calls)', 'audio', false),
+      'Start sharing',
+      async (v) => {
+        try {
+          await media.startScreen(v.source, !!v.audio, ...v.quality.split('p').map(Number))
+        } catch (e) {
+          media.stopScreen()
+          send({ t: 'live', value: false })
+          notice(e.message)
+        }
+      },
+    )
+  } catch (e) {
+    notice(e.message)
+  }
+}
+render()
+log('server', 'TS Connect is ready.')
+
+if (!localStorage.preferences) setup(true)

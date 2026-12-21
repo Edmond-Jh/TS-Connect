@@ -1,0 +1,304 @@
+const conversations = new Map(),
+  unread = new Map(),
+  drafts = new Map()
+const mixPrefs = JSON.parse(localStorage.mix || '{}')
+const volumeOf = (uid) => mixPrefs[uid] || { volume: 100, muted: false }
+function setVolume(uid, v, save = true) {
+  mixPrefs[uid] = v
+  media.mix(uid)
+  if (save) {
+    localStorage.mix = JSON.stringify(mixPrefs)
+    if (state) tree()
+  }
+}
+function adjust(u) {
+  const original = volumeOf(u.uid),
+    value = { ...original }
+  let saved = false
+  modal(
+    'Volume · ' + u.name,
+    range('Voice & stream', 'volume', value.volume) +
+      '<br>' +
+      check('Mute this user locally', 'silent', value.muted) +
+      '<p class="hint">Only affects what you hear.</p>',
+    'Save',
+    () => {
+      saved = true
+      setVolume(u.uid, value)
+    },
+  )
+  wireRange('volume', (n) => {
+    value.volume = n
+    setVolume(u.uid, value, false)
+  })
+  $('form').elements.silent.onchange = (e) => {
+    value.muted = e.target.checked
+    setVolume(u.uid, value, false)
+  }
+  dialog.addEventListener(
+    'close',
+    () => {
+      if (!saved) setVolume(u.uid, original)
+    },
+    { once: true },
+  )
+}
+function userMenu(e, u, info) {
+  const v = volumeOf(u.uid)
+  const options =
+    u === me()
+      ? [['Edit profile', () => setup()]]
+      : [
+          ['Private message', () => openDM(u)],
+          [
+            'Poke',
+            () =>
+              modal(
+                'Poke · ' + u.name,
+                input('Message (optional)', 'text', '', 'text', 'maxlength="180"'),
+                'Poke',
+                (v) => send({ t: 'poke', id: u.id, uid: u.uid, text: v.text }),
+              ),
+          ],
+          ['Adjust volume…', () => adjust(u)],
+          [
+            v.muted ? 'Unmute locally' : 'Mute locally',
+            () => setVolume(u.uid, { ...v, muted: !v.muted }),
+          ],
+        ]
+  if (me().role === 'owner' && u !== me()) options.push(['Assign role', () => assign(u)])
+  menu(e, [['User information', info], ...options])
+}
+function receiveSocial(m) {
+  const mine = m.from === me().uid,
+    peer = mine ? m.to : m.from,
+    label = mine ? m.recipient : m.name
+  if (m.t === 'poke') {
+    const text =
+      (mine ? 'You poked ' + label : label + ' poked you') + (m.text ? ' · ' + m.text : '')
+    notice(text)
+    if (!mine) {
+      controls.attention()
+      media.chime()
+      if (!dialog.open) {
+        releaseTalk()
+        modal(
+          label + ' poked you',
+          '<p dir="auto" style="overflow-wrap:anywhere">' + esc(m.text || 'Poke!') + '</p>',
+          'Reply',
+          () => {
+            const u = state?.users.find((x) => x.uid === peer)
+            if (u) openDM(u)
+            else notice('User offline')
+          },
+        )
+      }
+    }
+    return
+  }
+  const k = 'dm:' + peer
+  conversations.set(k, label)
+  if (tab !== k && !mine) {
+    unread.set(k, (unread.get(k) || 0) + 1)
+    controls.attention()
+  }
+  log(k, m.text, m.name)
+  if (tab !== k) showLog()
+}
+function resetChats() {
+  conversations.clear()
+  drafts.clear()
+  unread.clear()
+  avatarCache.clear()
+  $('message').value = ''
+  logs = {}
+  tab = 'server'
+}
+function selectChat(k, focus = true) {
+  if (k !== tab) {
+    drafts.set(tab, $('message').value)
+    $('message').value = drafts.get(k) || ''
+  }
+  tab = k
+  unread.delete(k)
+  showLog()
+  $('tabs').querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  if (focus) $('message').focus()
+}
+function openDM(u) {
+  if (state.protocol !== 2) return notice('Update the server to 0.2.0 for private messages.')
+  const k = 'dm:' + u.uid
+  conversations.set(k, u.name)
+  selectChat(k)
+}
+function showLog() {
+  const direct = tab.startsWith('dm:'),
+    partner = direct && state?.users.find((u) => u.uid === tab.slice(3))
+  $('logs').innerHTML = (logs[tab] || []).join('<br>')
+  $('logs').scrollTop = $('logs').scrollHeight
+  $('message').disabled = !state || tab === 'server' || (direct && !partner)
+  $('message').placeholder = !state
+    ? 'Connect to a server to chat'
+    : tab === 'server'
+      ? 'Server activity'
+      : direct
+        ? partner
+          ? 'Private message · ' + partner.name
+          : 'User offline'
+        : 'Message ' + room(tab)?.name
+  const tabs = $('tabs'),
+    left = tabs.scrollLeft
+  tabs.replaceChildren()
+  function add(k, title, ico, priv = false) {
+    const button = document.createElement('button')
+    button.classList.toggle('active', k === tab)
+    button.innerHTML =
+      icon(ico) +
+      '<span>' +
+      esc(title) +
+      '</span>' +
+      (unread.get(k) ? '<b class="badge">' + unread.get(k) + '</b>' : '')
+    button.title = title
+    button.onclick = () => selectChat(k)
+    tabs.append(button)
+    if (priv) {
+      const close = document.createElement('button')
+      close.className = 'closeDM'
+      close.textContent = '×'
+      close.title = 'Close conversation'
+      close.onclick = () => {
+        conversations.delete(k)
+        unread.delete(k)
+        if (tab === k) selectChat(me().room)
+        else showLog()
+        drafts.delete(k)
+      }
+      tabs.append(close)
+    }
+  }
+  add('server', 'Server', 'server')
+  if (state) {
+    add(me().room, room(me().room).name, 'messages-square')
+    for (const [k, label] of conversations) {
+      const u = state.users.find((u) => u.uid === k.slice(3))
+      add(k, u?.name || label + ' (offline)', 'circle-user-round', true)
+    }
+  }
+  tabs.scrollLeft = left
+}
+function compose(e) {
+  e.preventDefault()
+  const text = $('message').value.trim()
+  if (!state || !text || tab === 'server') return
+  if (tab.startsWith('dm:')) {
+    const peer = state.users.find((u) => u.uid === tab.slice(3))
+    if (!peer) return notice('User offline')
+    send({ t: 'dm', uid: peer.uid, id: peer.id, text })
+  } else if (tab === me().room) send({ t: 'chat', text })
+  else return
+  drafts.delete(tab)
+  $('message').value = ''
+}
+function stage(box) {
+  const streams = state.users.filter((u) => u.live && u.room === me().room)
+  box.classList.toggle('streaming', !!streams.length)
+  if (!streams.length) return false
+  if (!$('stage')) {
+    box.innerHTML = '<section id="stage"></section>'
+    delete box.dataset.last
+  }
+  const grid = $('stage')
+  for (const cell of [...grid.children])
+    if (!streams.some((u) => String(u.id) === cell.dataset.user)) cell.remove()
+  grid.style.gridTemplateColumns =
+    'repeat(' + Math.ceil(Math.sqrt(streams.length)) + ',minmax(0,1fr))'
+  for (const u of streams) {
+    if ($('screen' + u.id)) continue
+    const cell = document.createElement('div'),
+      view = document.createElement(u === me() ? 'video' : 'canvas')
+    view.id = 'screen' + u.id
+    cell.dataset.user = u.id
+    cell.title = u.name + ' · Double-click for fullscreen'
+    if (u === me()) {
+      view.muted = true
+      view.autoplay = true
+      view.playsInline = true
+      view.srcObject = media.preview()
+    }
+    const fit = document.createElement('button')
+    function mode() {
+      grid.classList.toggle('fit', localStorage.fit === 'true')
+      for (const b of grid.querySelectorAll('button'))
+        b.textContent = grid.classList.contains('fit') ? 'Fill frame' : 'Fit entire screen'
+    }
+    fit.onclick = () => {
+      localStorage.fit = String(localStorage.fit !== 'true')
+      mode()
+    }
+    view.ondblclick = () =>
+      document.fullscreenElement ? document.exitFullscreen() : view.requestFullscreen()
+    cell.append(view, fit)
+    grid.append(cell)
+    mode()
+  }
+  return true
+}
+function bookmarks() {
+  const entries = Object.keys(books)
+  if (state) modal('Bookmarks', '<div id="saved"></div>', null)
+  const box = $(state ? 'saved' : 'tree')
+  box.innerHTML = entries.length
+    ? ''
+    : '<p style="padding:10px">Saved servers will appear here.</p>'
+  function save() {
+    localStorage.books = JSON.stringify(books)
+    bookmarks()
+  }
+  for (const a of entries) {
+    const row = document.createElement('div'),
+      b = document.createElement('button'),
+      edit = document.createElement('button')
+    row.className = 'book'
+    b.innerHTML =
+      icon('bookmark') +
+      '<span>' +
+      esc(books[a]) +
+      (books[a] !== a ? '<small>' + esc(a) + '</small>' : '') +
+      '</span>'
+    b.onclick = () => {
+      dialog.close()
+      login(a)
+    }
+    edit.textContent = 'Edit'
+    edit.onclick = () => {
+      modal(
+        'Edit bookmark',
+        input('Server name', 'label', books[a]) +
+          input('IP address or hostname (optional port)', 'address', a) +
+          '<p class="hint">Passwords are not stored.</p><button id="removeBook" type="button" class="danger">Remove bookmark</button>',
+        'Save',
+        (v) => {
+          const key = v.address.trim()
+          if (!key || !v.label.trim() || (key !== a && Object.hasOwn(books, key)))
+            return notice('Invalid or duplicate bookmark')
+          delete books[a]
+          books[key] = v.label.trim()
+          if (localStorage.last === a) localStorage.last = key
+          save()
+          if (!state) login(key)
+        },
+      )
+      $('removeBook').onclick = () => {
+        dialog.close()
+        delete books[a]
+        save()
+      }
+    }
+    b.oncontextmenu = (e) => {
+      e.preventDefault()
+      edit.click()
+    }
+    row.append(b, edit)
+    box.append(row)
+  }
+}
