@@ -14,13 +14,13 @@ TS Connect is a self-hosted voice chat and screen sharing app for Windows. Run a
 
 | OS | App | Download | Downloads | VirusTotal |
 | :-- | :-- | :-- | :--: | :--: |
-| Windows | Client | [![Portable x64 ZIP](https://img.shields.io/badge/Portable-x64%20ZIP-5865F2?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.0/TS-Connect-Client-0.2.0-Windows-x64.zip) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.0/TS-Connect-Client-0.2.0-Windows-x64.zip?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/2e6597dc4d1d2729f6ab0e544ef291f93cfbd50b983863ae45b961dc0090f2fb) |
-| Windows | Server | [![Standalone x64 EXE](https://img.shields.io/badge/Standalone-x64%20EXE-1679AF?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.0/TS-Connect-Server-0.2.0.exe) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.0/TS-Connect-Server-0.2.0.exe?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/51e421a593518630dbdeccea7fcc4994bbcec3fd386bcee5db761282d7b7e957) |
-| Linux | Server | [![Docker tar.gz](https://img.shields.io/badge/Docker-tar.gz-16856B?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.0/TS-Connect-Server-0.2.0-Linux.tar.gz) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.0/TS-Connect-Server-0.2.0-Linux.tar.gz?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/f862bc91d7c68194826f035f13917e4e40a11bad2661ca03072c26890d992831) |
+| Windows | Client | [![Portable x64 ZIP](https://img.shields.io/badge/Portable-x64%20ZIP-5865F2?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.1/TS-Connect-Client-0.2.1-Windows-x64.zip) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.1/TS-Connect-Client-0.2.1-Windows-x64.zip?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/8301511bc16c002c5842f5e62012ced48ecf8def402bd37385969a3480c73a1f) |
+| Windows | Server | [![Standalone x64 EXE](https://img.shields.io/badge/Standalone-x64%20EXE-1679AF?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.1/TS-Connect-Server-0.2.1.exe) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.1/TS-Connect-Server-0.2.1.exe?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/41046a36a1a287477b5de8c6f0b75dcabacc70e49be8eaa0717f15c15ab1ad8e) |
+| Linux | Server | [![Docker tar.gz](https://img.shields.io/badge/Docker-tar.gz-16856B?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.1/TS-Connect-Server-0.2.1-Linux.tar.gz) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.1/TS-Connect-Server-0.2.1-Linux.tar.gz?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/fc7a2488f68420596128618ad7a939a3a97dd554cc114aa1c6a99d4793874f45) |
 
 VirusTotal links look up existing reports by SHA-256. A report may be unavailable for a new file.
 
-[Release notes and checksums](https://github.com/Edmond-Jh/TS-Connect/releases/tag/v0.2.0) · [All releases](https://github.com/Edmond-Jh/TS-Connect/releases)
+[Release notes and checksums](https://github.com/Edmond-Jh/TS-Connect/releases/tag/v0.2.1) · [All releases](https://github.com/Edmond-Jh/TS-Connect/releases)
 
 ## Try it locally
 
@@ -46,9 +46,15 @@ Choose a nickname and avatar, then connect to `127.0.0.1`. Compare the SHA-256 f
 ## Using the client
 
 - Double-click a channel to join it. Right-click a channel to manage its subchannels.
-- Choose **Share Screen** to stream a window or display. Hover over the preview to switch between cropping and fitting the full image.
+- Choose **Share Screen** to stream a window or display. The full image fits inside the stream panel. The top-right counter shows voice channel members. Use the bottom-right button or double-click for fullscreen. Press Esc to return.
 - Double-click a user to open a private chat. Right-click for pokes, local mute and volume controls.
 - Choose audio devices and push-to-talk in **Settings → Audio**. Set shortcuts for mute, deafen and stop sharing under **Keybinds**.
+
+## Server upgrades
+
+Keep the original `data/` directory and `config.json` alongside the Windows executable. The certificate and private key live in `data/tls.json`. Starting in a fresh directory generates a different certificate.
+
+If the client shows **Verify server change**, check the address and confirm the change with the owner. For an intentional change, get the full SHA-256 from the owner over a trusted channel. The server prints it at startup and writes a public copy to `data/fingerprint.txt`. Paste that value and select **Verify and reconnect**. The client updates the saved fingerprint for that address after a successful login.
 
 ## Hosting
 

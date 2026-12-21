@@ -28,6 +28,7 @@ async function launch(first) {
   assert.equal(log.includes('Owner key:'), first)
   const fp = new crypto.X509Certificate(read('data/tls.json').cert).fingerprint256
   assert(log.includes(fp))
+  assert.equal(fs.readFileSync(path.join(dir, 'data/fingerprint.txt'), 'utf8').trim(), fp)
   if (first) fingerprint = fp
   else assert.equal(fp, fingerprint)
   const ws = new WS('wss://127.0.0.1:11000', { rejectUnauthorized: false, handshakeTimeout: 4000 })
@@ -72,7 +73,13 @@ async function test() {
   console.log(
     'PASS single EXE, empty PATH, port 11000, config, login, owner, channel and TLS persistence',
   )
-  for (const file of ['data/tls.json', 'data/state.json', 'config.json', 'TS-Connect-Server.exe'])
+  for (const file of [
+    'data/tls.json',
+    'data/fingerprint.txt',
+    'data/state.json',
+    'config.json',
+    'TS-Connect-Server.exe',
+  ])
     fs.unlinkSync(path.join(dir, file))
   fs.rmdirSync(path.join(dir, 'data'))
   fs.rmdirSync(dir)

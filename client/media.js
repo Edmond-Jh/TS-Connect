@@ -106,7 +106,7 @@ const media = (() => {
       },
     })
     active.set(kind, task)
-    task.encoder.configure(isVideo ? config : { ...audio, bitrate: 96000 })
+    if (!isVideo) task.encoder.configure({ ...audio, bitrate: 96000 })
     let last = -Infinity
     ;(async () => {
       while (active.get(kind) === task) {
@@ -115,6 +115,13 @@ const media = (() => {
         try {
           if (task.encoder.encodeQueueSize > 5) continue
           if (isVideo) {
+            // Window captures can change aspect ratio mid-stream.
+            if (config.width !== f.displayWidth || config.height !== f.displayHeight) {
+              config.width = f.displayWidth
+              config.height = f.displayHeight
+              task.encoder.configure(config)
+              last = -Infinity
+            }
             const keyFrame = f.timestamp - last > 1500000
             if (keyFrame) last = f.timestamp
             task.encoder.encode(f, { keyFrame })
@@ -167,8 +174,7 @@ const media = (() => {
     }
     stopScreen()
     screenStream = stream
-    const track = stream.getVideoTracks()[0],
-      size = track.getSettings()
+    const track = stream.getVideoTracks()[0]
     track.onended = () => {
       stopScreen()
       send({ t: 'live', value: false })
@@ -176,8 +182,6 @@ const media = (() => {
     send({ t: 'live', value: true })
     pump(track, 2, {
       ...video,
-      width: size.width,
-      height: size.height,
       framerate: fps,
       bitrate: height === 1080 ? 6500000 : 3000000,
       latencyMode: 'realtime',

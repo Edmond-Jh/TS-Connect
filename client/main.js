@@ -11,12 +11,23 @@ const crypto = require('crypto'),
   fs = require('fs'),
   path = require('path'),
   WS = require('ws')
-let win, ws, key, pins, folder, source
+let win, ws, key, pins, folder, source, pendingChange
+
+function savePin(host, fingerprint) {
+  const file = path.join(folder, 'pins.json')
+  const updated = { ...pins, [host]: fingerprint }
+  const temporary = file + '.' + process.pid + '.tmp'
+  fs.writeFileSync(temporary, JSON.stringify(updated), { mode: 0o600 })
+  fs.renameSync(temporary, file)
+  pins = updated
+}
 function emit(...args) {
   if (!win.isDestroyed()) win.webContents.send('event', ...args)
 }
-function connect(_, opts) {
+function connect(opts, expectedFingerprint) {
+  pendingChange = null
   ws?.terminate()
+  ws = null
   let url
   try {
     url = new URL('wss://' + opts.address)
@@ -34,15 +45,30 @@ function connect(_, opts) {
   }))
   let reason = '',
     verified = false,
-    challenge = false
+    challenge = false,
+    changed = null,
+    newPin = null
   s.on('error', (e) => (reason = e.message))
   s.on('close', (_, message) => {
-    if (ws === s) emit('closed', message.toString() || reason || 'Disconnected')
+    if (ws !== s) return
+    if (changed) {
+      pendingChange = { opts, fingerprint: changed }
+      emit('certificate-change', { host: url.host, previous: pins[url.host] })
+    } else emit('closed', reason || message.toString() || 'Disconnected')
   })
   s.on('upgrade', (res) => {
+    if (ws !== s) return
     const fp = res.socket.getPeerCertificate().fingerprint256
-    if (!fp || (pins[url.host] && pins[url.host] !== fp)) {
-      reason = 'Server fingerprint changed'
+    if (!fp) {
+      reason = 'Could not verify the server certificate'
+      return
+    }
+    if (expectedFingerprint && expectedFingerprint !== fp) {
+      reason = 'Server certificate changed again. Check the address and retry.'
+      return
+    }
+    if (pins[url.host] && pins[url.host] !== fp && !expectedFingerprint) {
+      changed = fp
       return
     }
     if (!pins[url.host]) {
@@ -60,13 +86,12 @@ function connect(_, opts) {
         reason = 'Connection cancelled'
         return
       }
-      pins[url.host] = fp
-      fs.writeFileSync(folder + '/pins.json', JSON.stringify(pins))
     }
+    if (pins[url.host] !== fp) newPin = fp
     verified = true
   })
   s.on('open', () => {
-    if (!verified) s.close()
+    if (!verified) s.terminate()
   })
   s.on('message', (buf, binary) => {
     if (ws !== s || !verified) return
@@ -93,7 +118,19 @@ function connect(_, opts) {
           sig: crypto.sign(null, Buffer.from(m.nonce), key).toString('base64'),
         }),
       )
-    } else emit('data', m)
+    } else {
+      if (newPin && m.t === 'state') {
+        try {
+          savePin(url.host, newPin)
+          newPin = null
+        } catch {
+          reason = 'Could not save server certificate. Check local profile permissions.'
+          s.terminate()
+          return
+        }
+      }
+      emit('data', m)
+    }
   })
 }
 app.whenReady().then(() => {
@@ -123,7 +160,7 @@ app.whenReady().then(() => {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   session.defaultSession.setPermissionRequestHandler((wc, p, cb) =>
-    cb(wc === win.webContents && ['media', 'display-capture'].includes(p)),
+    cb(wc === win.webContents && ['media', 'display-capture', 'fullscreen'].includes(p)),
   )
   session.defaultSession.setDisplayMediaRequestHandler(async (req, cb) => {
     const chosen = source
@@ -149,7 +186,17 @@ app.whenReady().then(() => {
   ipcMain.handle('choose', (_, v) => {
     source = v
   })
-  ipcMain.on('connect', connect)
+  ipcMain.on('connect', (_, options) => connect(options))
+  ipcMain.handle('verify-change', (_, input) => {
+    if (!pendingChange || typeof input !== 'string') return false
+    const value = input.replace(/[:\s-]/g, '').toUpperCase()
+    if (value !== pendingChange.fingerprint.replaceAll(':', '')) return false
+    connect(pendingChange.opts, pendingChange.fingerprint)
+    return true
+  })
+  ipcMain.on('cancel-change', () => {
+    pendingChange = null
+  })
   require('./hotkeys')(ipcMain, emit)
   ipcMain.on('attention', () => {
     if (!win.isFocused()) win.flashFrame(true)

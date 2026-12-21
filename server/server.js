@@ -114,7 +114,15 @@ function connect(s) {
           return s.close(4001, 'Identity already connected')
         if (clients.size >= Number(process.env.MAX_USERS || 50)) return s.close(4002, 'Server full')
         clearTimeout(timer)
-        s.user = { id: ++serial, uid, name: label, room: 'lobby', muted: true, live: false }
+        s.user = {
+          id: ++serial,
+          uid,
+          name: label,
+          room: 'lobby',
+          muted: true,
+          deafened: false,
+          live: false,
+        }
         clients.set(serial, s)
         state()
         for (const p of clients.values())
@@ -184,6 +192,10 @@ function connect(s) {
                 text: m.text.trim().slice(0, 1500),
               })
         return
+      case 'deafen':
+        if (typeof m.value !== 'boolean' || u.deafened === m.value) return
+        u.deafened = m.value
+        break
       case 'mute':
         u.muted = !!m.value
         break
@@ -260,9 +272,10 @@ async function start() {
         notAfterDate: new Date(Date.now() + 365 * 86400000 * 3),
       },
     )
-    fs.writeFileSync(pem, JSON.stringify({ key, cert }), { mode: 0o600 })
+    fs.writeFileSync(pem, JSON.stringify({ key, cert }), { mode: 0o600, flag: 'wx' })
   }
   const tls = JSON.parse(fs.readFileSync(pem))
+  const fingerprint = new crypto.X509Certificate(tls.cert).fingerprint256
   const server = https.createServer(tls, (_, res) => res.end('TS Connect'))
   const wss = new WebSocketServer({ server, maxPayload: 2000000 })
   wss.on('connection', connect)
@@ -281,15 +294,14 @@ async function start() {
     throw err
   })
   server.listen(port, bind, () => {
+    try {
+      fs.writeFileSync(dir + '/fingerprint.txt', fingerprint + '\n')
+    } catch (error) {
+      console.warn('Use the SHA256 printed below. Could not save fingerprint.txt:', error.message)
+    }
+    console.log(name, 'TCP', server.address().port, 'SHA256', fingerprint)
     console.log(
-      name,
-      'TCP',
-      server.address().port,
-      'SHA256',
-      new crypto.X509Certificate(tls.cert).fingerprint256,
-    )
-    console.log(
-      'TS Connect Server 0.2.0 | Listening on',
+      'TS Connect Server 0.2.1 | Listening on',
       bind,
       '| Max users:',
       process.env.MAX_USERS || 50,

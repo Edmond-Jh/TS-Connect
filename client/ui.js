@@ -295,7 +295,12 @@ function tree() {
           '<span class="space"></span>' +
           (u.live ? '<b class="badge">LIVE</b>' : '') +
           (volumeOf(u.uid).muted ? '<small class="localMuted">MUTED</small>' : '') +
-          (u.muted ? icon('mic-off') : '')
+          (u.muted ? icon('mic-off') : '') +
+          ((u === me() ? deaf : u.deafened)
+            ? '<span class="deafened" title="Deafened" aria-label="Deafened">' +
+              icon('headphones-off') +
+              '</span>'
+            : '')
         b.onclick = () => {
           selected = u
           detail()
@@ -394,7 +399,57 @@ function render() {
   }
   showLog()
 }
+function verifyCertificate({ host, previous }) {
+  connecting = false
+  render()
+  log('server', 'Certificate changed for ' + host + '. Verification required.')
+  modal(
+    'Verify server change',
+    '<p>The certificate for <b>' +
+      esc(host) +
+      '</b> has changed. Check the address and confirm the change with the server owner.</p>' +
+      '<details><summary>Previously trusted SHA-256</summary><code style="overflow-wrap:anywhere">' +
+      esc(previous) +
+      '</code></details>' +
+      '<p class="hint">Ask the owner for the SHA-256 from the server console or data/fingerprint.txt over a trusted channel. Cancel if this was unexpected.</p>' +
+      input(
+        'Verified SHA-256',
+        'fingerprint',
+        '',
+        'text',
+        'required autocomplete="off" spellcheck="false" placeholder="Paste the full fingerprint"',
+      ) +
+      '<div id="formError" role="alert"></div>',
+    'Verify and reconnect',
+    () => {},
+  )
+  const form = $('form')
+  let submitted = false
+  dialog.addEventListener(
+    'close',
+    () => {
+      if (!submitted) bridge.cancelChange()
+    },
+    { once: true },
+  )
+  form.onsubmit = async (event) => {
+    event.preventDefault()
+    const fingerprint = form.elements.fingerprint.value
+    if (!(await bridge.verifyChange(fingerprint))) {
+      $('formError').textContent = 'Fingerprint mismatch. Confirm the full SHA-256 with the owner.'
+      return
+    }
+    submitted = true
+    dialog.close()
+    connecting = true
+    render()
+  }
+}
 bridge.on((kind, m) => {
+  if (kind === 'certificate-change') {
+    verifyCertificate(m)
+    return
+  }
   if (kind === 'shortcut') {
     shortcut(m)
     return
@@ -435,7 +490,11 @@ bridge.on((kind, m) => {
       }
       bindKeys()
       publish()
-      if (!state.protocol) notice('Older server. Update to 0.2.0 for avatars, messages and pokes.')
+      if (deaf) send({ t: 'deafen', value: true })
+      if (!state.protocol)
+        notice('Update the server to 0.2.1 for profiles, private chat, pokes and deafen status.')
+      else if (me().deafened === undefined)
+        notice('Update the server to 0.2.1 to share deafen status.')
     }
     if (!prev || prev.room !== me().room) {
       requestOn = false
@@ -472,6 +531,10 @@ $('add').onclick = () => create()
 $('ears').onclick = () => {
   deaf = !deaf
   media.deafen(deaf)
+  send({ t: 'deafen', value: deaf })
+  $('ears').innerHTML = icon(deaf ? 'headphones-off' : 'headphones')
+  $('ears').setAttribute('aria-pressed', String(deaf))
+  tree()
   $('ears').className = deaf ? 'danger' : ''
   $('ears').title = deaf ? 'Undeafen' : 'Deafen'
 }

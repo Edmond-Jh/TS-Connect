@@ -199,8 +199,19 @@ function compose(e) {
   drafts.delete(tab)
   $('message').value = ''
 }
+function refreshFullscreenButtons() {
+  for (const button of document.querySelectorAll('#stage .fullscreenToggle')) {
+    const expanded = document.fullscreenElement === button.parentElement
+    button.title = expanded ? 'Exit fullscreen (Esc)' : 'Fullscreen'
+    button.setAttribute('aria-label', button.title)
+    button.innerHTML = icon(expanded ? 'shrink' : 'expand')
+  }
+}
+document.addEventListener('fullscreenchange', refreshFullscreenButtons)
+
 function stage(box) {
-  const streams = state.users.filter((u) => u.live && u.room === me().room)
+  const members = state.users.filter((u) => u.room === me().room)
+  const streams = members.filter((u) => u.live)
   box.classList.toggle('streaming', !!streams.length)
   if (!streams.length) return false
   if (!$('stage')) {
@@ -218,29 +229,44 @@ function stage(box) {
       view = document.createElement(u === me() ? 'video' : 'canvas')
     view.id = 'screen' + u.id
     cell.dataset.user = u.id
-    cell.title = u.name + ' · Double-click for fullscreen'
     if (u === me()) {
       view.muted = true
       view.autoplay = true
       view.playsInline = true
       view.srcObject = media.preview()
     }
+    const count = document.createElement('span')
+    count.className = 'voiceCount'
+    count.innerHTML = icon('people') + '<b></b>'
+    const fullscreen = document.createElement('button')
+    fullscreen.className = 'fullscreenToggle'
+    fullscreen.ondblclick = (event) => event.stopPropagation()
+    fullscreen.onclick = view.ondblclick = async () => {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen()
+        else await cell.requestFullscreen()
+      } catch (error) {
+        notice(error.message)
+      }
+    }
     const fit = document.createElement('button')
-    function mode() {
-      grid.classList.toggle('fit', localStorage.fit === 'true')
-      for (const b of grid.querySelectorAll('button'))
-        b.textContent = grid.classList.contains('fit') ? 'Fill frame' : 'Fit entire screen'
-    }
+    fit.className = 'fitToggle'
+    fit.textContent = 'Fill frame'
     fit.onclick = () => {
-      localStorage.fit = String(localStorage.fit !== 'true')
-      mode()
+      fit.textContent = cell.classList.toggle('crop') ? 'Fit entire screen' : 'Fill frame'
     }
-    view.ondblclick = () =>
-      document.fullscreenElement ? document.exitFullscreen() : view.requestFullscreen()
-    cell.append(view, fit)
+    cell.append(view, count, fit, fullscreen)
     grid.append(cell)
-    mode()
   }
+  for (const u of streams) {
+    const view = $('screen' + u.id)
+    view.title = u.name + ' · Double-click for fullscreen'
+    const count = view.parentElement.querySelector('.voiceCount')
+    count.querySelector('b').textContent = members.length
+    count.title = members.length + ' in voice · ' + room(me().room).name
+    count.setAttribute('aria-label', count.title)
+  }
+  refreshFullscreenButtons()
   return true
 }
 function bookmarks() {
