@@ -6,6 +6,22 @@ TS Connect is a self-hosted voice chat and screen sharing app for Windows. Run a
 
 [راهنمای فارسی](server/README-fa.md)
 
+## Downloads
+
+**To join a voice channel, download the Windows client.** Choose a server package to host your own channels.
+
+برای پیوستن به کانال، کلاینت ویندوز رو دانلود کنید. برای میزبانی، نسخهٔ سرور متناسب با سیستم‌عاملتون رو انتخاب کنید.
+
+| OS | App | Download | Downloads | VirusTotal |
+| :-- | :-- | :-- | :--: | :--: |
+| Windows | Client | [![Portable x64 ZIP](https://img.shields.io/badge/Portable-x64%20ZIP-5865F2?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.0/TS-Connect-Client-0.2.0-Windows-x64.zip) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.0/TS-Connect-Client-0.2.0-Windows-x64.zip?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/2e6597dc4d1d2729f6ab0e544ef291f93cfbd50b983863ae45b961dc0090f2fb) |
+| Windows | Server | [![Standalone x64 EXE](https://img.shields.io/badge/Standalone-x64%20EXE-1679AF?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.0/TS-Connect-Server-0.2.0.exe) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.0/TS-Connect-Server-0.2.0.exe?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/51e421a593518630dbdeccea7fcc4994bbcec3fd386bcee5db761282d7b7e957) |
+| Linux | Server | [![Docker tar.gz](https://img.shields.io/badge/Docker-tar.gz-16856B?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.0/TS-Connect-Server-0.2.0-Linux.tar.gz) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.0/TS-Connect-Server-0.2.0-Linux.tar.gz?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/f862bc91d7c68194826f035f13917e4e40a11bad2661ca03072c26890d992831) |
+
+VirusTotal links look up existing reports by SHA-256. A report may be unavailable for a new file.
+
+[Release notes and checksums](https://github.com/Edmond-Jh/TS-Connect/releases/tag/v0.2.0) · [All releases](https://github.com/Edmond-Jh/TS-Connect/releases)
+
 ## Try it locally
 
 Use Node.js 24 and npm. In PowerShell, start the server from the repository root.
