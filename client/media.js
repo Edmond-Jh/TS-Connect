@@ -28,9 +28,35 @@ const media = (() => {
     master.gain.value = deaf ? 0 : prefs.outputGain / 100
     if (ctx.sinkId !== (prefs.output || '')) await ctx.setSinkId(prefs.output || '')
   }
-  let wake
+  let wake,
+    lastMessage = -Infinity
   async function chime(type) {
     await ctx.resume()
+    if (type === 'message') {
+      if (ctx.currentTime - lastMessage < 0.25) return
+      lastMessage = ctx.currentTime
+      const gain = ctx.createGain()
+      gain.gain.value = prefs.outputGain / 100
+      gain.connect(ctx.destination)
+      const at = ctx.currentTime
+      for (const [hz, delay] of [
+        [784, 0],
+        [1046, 0.058],
+      ]) {
+        const note = ctx.createOscillator(),
+          envelope = ctx.createGain(),
+          t = at + delay
+        note.frequency.value = hz
+        note.connect(envelope).connect(gain)
+        envelope.gain.setValueAtTime(0, t)
+        envelope.gain.linearRampToValueAtTime(0.14, t + 0.006)
+        envelope.gain.exponentialRampToValueAtTime(0.0001, t + 0.145)
+        note.start(t)
+        note.stop(t + 0.15)
+        if (delay) note.onended = () => gain.disconnect()
+      }
+      return
+    }
     if (type === 'poke') {
       try {
         wake ??= fetch('wake.wav')
@@ -55,10 +81,6 @@ const media = (() => {
         [587, 0.065],
         [784, 0.14],
         [988, 0.19],
-      ],
-      message: [
-        [932, 0],
-        [784, 0.065],
       ],
       poke: [
         [659, 0],

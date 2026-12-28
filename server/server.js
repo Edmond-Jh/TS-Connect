@@ -53,6 +53,11 @@ function state() {
 let serial = 0,
   history
 function connect(s) {
+  const alive = () => {
+    s.lastSeen = Date.now()
+  }
+  alive()
+  s.on('pong', alive)
   const nonce = 'TSConnect/v1/' + crypto.randomBytes(32).toString('hex')
   const timer = setTimeout(() => s.terminate(), 30000)
   send(s, { t: 'challenge', nonce })
@@ -65,19 +70,21 @@ function connect(s) {
     bytes = 0,
     count = 0
   s.on('message', (buf, binary) => {
+    alive()
     const now = Math.floor(Date.now() / 1000)
     if (now !== epoch) {
       epoch = now
       bytes = count = 0
     }
     if (
-      (bytes += buf.length) > 4000000 ||
+      (bytes += buf.length) > 8000000 ||
       (!binary && ++count > 40) ||
       (!binary && buf.length > 24576)
     )
       return s.terminate()
     const u = s.user
     if (binary) {
+      if (bytes > 4000000) return
       if (!u || buf.length < 6 || ![1, 2, 3, 4].includes(buf[0])) return
       if (buf[0] === 1 ? u.muted : !u.live || !role(u).share) return
       buf.writeUInt32BE(u.id, 1)
@@ -112,15 +119,22 @@ function connect(s) {
           .createHash('sha256')
           .update(pub.export({ type: 'spki', format: 'der' }))
           .digest('hex')
-        if ([...clients.values()].some((p) => p.user.uid === uid))
-          return s.close(4001, 'Identity already connected')
+        const previous = [...clients.values()].find((p) => p.user.uid === uid)
+        const token =
+          typeof m.session === 'string' && /^[a-f0-9-]{36}$/.test(m.session) ? m.session : null
+        if (previous) {
+          if (!token || previous.token !== token) return s.close(4001, 'Identity already connected')
+          clients.delete(previous.user.id)
+          previous.close(4004, 'Session resumed')
+        }
+        s.token = token
         if (clients.size >= Number(process.env.MAX_USERS || 50)) return s.close(4002, 'Server full')
         clearTimeout(timer)
         s.user = {
           id: ++serial,
           uid,
           name: label,
-          room: 'lobby',
+          room: room(m.resumeRoom)?.id || 'lobby',
           muted: true,
           deafened: false,
           live: false,
@@ -307,14 +321,11 @@ async function start(destination) {
   wss.on('connection', connect)
   setInterval(() => {
     for (const s of wss.clients) {
-      if (s.dead) s.terminate()
-      else {
-        s.dead = true
-        s.once('pong', () => (s.dead = false))
-        s.ping()
-      }
+      if (s.readyState !== 1) continue
+      if (Date.now() - s.lastSeen >= 75000) s.terminate()
+      else s.ping()
     }
-  }, 20000).unref()
+  }, 15000).unref()
   const bind = process.env.BIND || '0.0.0.0'
   server.on('error', (err) => {
     throw err
@@ -328,7 +339,7 @@ async function start(destination) {
     console.log(name, 'TCP', server.address().port, 'SHA256', fingerprint)
     console.log('Server data:', dir)
     console.log(
-      'TS Connect Server 0.2.2 | Listening on',
+      'TS Connect Server 0.2.3 | Listening on',
       bind,
       '| Max users:',
       process.env.MAX_USERS || 50,

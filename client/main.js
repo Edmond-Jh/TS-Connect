@@ -26,10 +26,16 @@ function savePin(host, fingerprint) {
 function emit(...args) {
   if (!win.isDestroyed()) win.webContents.send('event', ...args)
 }
-function connect(opts, expectedFingerprint) {
+let retryTimer
+function cancelConnection() {
+  clearTimeout(retryTimer)
   pendingChange = null
-  ws?.terminate()
+  const old = ws
   ws = null
+  old?.terminate()
+}
+function connect(opts, expectedFingerprint, session = { token: crypto.randomUUID(), attempt: 0 }) {
+  cancelConnection()
   let url
   try {
     url = new URL('wss://' + opts.address)
@@ -41,7 +47,7 @@ function connect(opts, expectedFingerprint) {
   }
   const s = (ws = new WS(url, {
     rejectUnauthorized: false,
-    handshakeTimeout: 8000,
+    handshakeTimeout: 18000,
     maxPayload: 3000000,
     followRedirects: false,
   }))
@@ -50,12 +56,35 @@ function connect(opts, expectedFingerprint) {
     challenge = false,
     changed = null,
     newPin = null
+  let lastResponse = Date.now(),
+    authenticated = false,
+    blocked = false
+  const alive = () => {
+    lastResponse = Date.now()
+  }
+  s.on('pong', alive)
+  const watchdog = setInterval(() => {
+    if (ws !== s || s.readyState !== WS.OPEN) return
+    if (Date.now() - lastResponse > (authenticated ? 65000 : 30000)) s.terminate()
+    else s.ping()
+  }, 10000)
   s.on('error', (e) => (reason = e.message))
-  s.on('close', (_, message) => {
+  s.on('close', (code, message) => {
+    clearInterval(watchdog)
     if (ws !== s) return
     if (changed) {
       pendingChange = { opts, fingerprint: changed }
       emit('certificate-change', { host: url.host, previous: pins[url.host] })
+    } else if (
+      session.room &&
+      !blocked &&
+      [1001, 1005, 1006, 1011, 1012, 1013, 4001, 4002].includes(code)
+    ) {
+      const delay =
+        Math.min(15000, 1000 * 2 ** Math.min(session.attempt++, 4)) +
+        Math.floor(Math.random() * 400)
+      emit('retry', { attempt: session.attempt, delay })
+      retryTimer = setTimeout(() => connect(opts, undefined, session), delay)
     } else emit('closed', reason || message.toString() || 'Disconnected')
   })
   s.on('upgrade', (res) => {
@@ -93,10 +122,14 @@ function connect(opts, expectedFingerprint) {
     verified = true
   })
   s.on('open', () => {
-    if (!verified) s.terminate()
+    if (!verified) {
+      blocked = true
+      s.terminate()
+    } else alive()
   })
   s.on('message', (buf, binary) => {
     if (ws !== s || !verified) return
+    alive()
     if (binary) return emit('media', buf)
     let m
     try {
@@ -112,6 +145,8 @@ function connect(opts, expectedFingerprint) {
         JSON.stringify({
           t: 'login',
           name: opts.name,
+          resumeRoom: session.room,
+          session: session.token,
           password: opts.password,
           pub: crypto
             .createPublicKey(key)
@@ -126,9 +161,29 @@ function connect(opts, expectedFingerprint) {
           savePin(url.host, newPin)
           newPin = null
         } catch {
+          blocked = true
           reason = 'Could not save server certificate. Check local profile permissions.'
           s.terminate()
           return
+        }
+      }
+      if (m.t === 'state') {
+        const self = m.users?.find((u) => u.id === m.me)
+        if (self) {
+          if (
+            !authenticated &&
+            session.room &&
+            self.room !== session.room &&
+            m.rooms.some((r) => r.id === session.room)
+          ) {
+            // Older servers always place a reconnecting user in the lobby.
+            s.send(JSON.stringify({ t: 'join', id: session.room }))
+            authenticated = true
+            return
+          }
+          authenticated = true
+          session.room = self.room
+          session.attempt = 0
         }
       }
       emit('data', m)
@@ -258,7 +313,11 @@ app.whenReady().then(() => {
     if (!win.isFocused()) win.flashFrame(true)
   })
   win.on('focus', () => win.flashFrame(false))
-  ipcMain.on('quit', () => ws?.close())
+  ipcMain.on('quit', () => {
+    cancelConnection()
+    emit('closed', 'Disconnected')
+  })
+  app.on('before-quit', cancelConnection)
   ipcMain.on('send', (_, v) => {
     if (ws?.readyState === 1 && (!(v instanceof Uint8Array) || ws.bufferedAmount < 1500000))
       ws.send(v instanceof Uint8Array ? v : JSON.stringify(v))

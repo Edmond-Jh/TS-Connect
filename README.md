@@ -14,13 +14,13 @@ TS Connect is a self-hosted voice chat and screen sharing app for Windows. Run a
 
 | OS | App | Download | Downloads | VirusTotal |
 | :-- | :-- | :-- | :--: | :--: |
-| Windows | Client | [![Portable x64 ZIP](https://img.shields.io/badge/Portable-x64%20ZIP-5865F2?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.2/TS-Connect-Client-0.2.2-Windows-x64.zip) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.2/TS-Connect-Client-0.2.2-Windows-x64.zip?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/23cfc60ea1f78e988bf1f4b884e7ee95afda22770bf70441ef5257e9d87a5bf9) |
-| Windows | Server | [![Standalone x64 EXE](https://img.shields.io/badge/Standalone-x64%20EXE-1679AF?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.2/TS-Connect-Server-0.2.2.exe) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.2/TS-Connect-Server-0.2.2.exe?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/14a2dddbb95a3918b30f90fe10887e5b42418eb61a7b934908670183c2e017e3) |
-| Linux | Server | [![Docker tar.gz](https://img.shields.io/badge/Docker-tar.gz-16856B?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.2/TS-Connect-Server-0.2.2-Linux.tar.gz) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.2/TS-Connect-Server-0.2.2-Linux.tar.gz?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/13632064b88c601a92d936eb578035a5c47010ce69e804f064a5a160507f32f3) |
+| Windows | Client | [![Portable x64 ZIP](https://img.shields.io/badge/Portable-x64%20ZIP-5865F2?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.3/TS-Connect-Client-0.2.3-Windows-x64.zip) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.3/TS-Connect-Client-0.2.3-Windows-x64.zip?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/c5127dcb3d8d06e7937ff34f57022889bdb6169b8be475154daad01260de0433) |
+| Windows | Server | [![Standalone x64 EXE](https://img.shields.io/badge/Standalone-x64%20EXE-1679AF?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.3/TS-Connect-Server-0.2.3.exe) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.3/TS-Connect-Server-0.2.3.exe?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/85985f664d33f10948cf16762f2d964d005d149f849b34bac2be21fa744f25fb) |
+| Linux | Server | [![Docker tar.gz](https://img.shields.io/badge/Docker-tar.gz-16856B?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.3/TS-Connect-Server-0.2.3-Linux.tar.gz) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.3/TS-Connect-Server-0.2.3-Linux.tar.gz?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/9be37f9ccc2cc55f2210e4182adf0cbe85da142a6bcfafffbd1bd01add0f36c7) |
 
 VirusTotal links look up existing reports by SHA-256. A report may be unavailable for a new file.
 
-[Release notes and checksums](https://github.com/Edmond-Jh/TS-Connect/releases/tag/v0.2.2) · [All releases](https://github.com/Edmond-Jh/TS-Connect/releases)
+[Release notes and checksums](https://github.com/Edmond-Jh/TS-Connect/releases/tag/v0.2.3) · [All releases](https://github.com/Edmond-Jh/TS-Connect/releases)
 
 ## Try it locally
 
@@ -43,6 +43,13 @@ npm start
 ```
 
 Choose a nickname and avatar, then connect to `127.0.0.1`. Compare the SHA-256 fingerprint with the server console before trusting the connection. Enter the one-time owner key under **Permissions** to manage channels and roles.
+
+## Connection recovery and alerts
+
+- After a network interruption, TS Connect retries automatically with increasing delays up to about 15 seconds. Select Cancel to stop. Disconnect stays offline.
+- Reconnect returns you to the last channel if it still exists. Drafts and deafen status survive the interruption. The mic stays muted and sharing stays off.
+- The server tolerates missed heartbeats and short stream traffic spikes. Update both ends for the full improvements.
+- New channel and private messages play a short chime even while deafened. Loading history stays quiet.
 
 ## Using the client
 

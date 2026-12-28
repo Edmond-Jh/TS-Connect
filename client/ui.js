@@ -15,6 +15,7 @@ let state = null,
   deaf = false,
   logs = {},
   timer,
+  retrying = null,
   connecting = false
 const collapsed = new Set(),
   me = () => state?.users.find((u) => u.id === state.me),
@@ -92,6 +93,7 @@ function login(addr = localStorage.last || '') {
     check('Save to bookmarks', 'save') +
     '</div>'
   function go(v) {
+    retrying = null
     address = v.address.trim()
     localStorage.last = address
     v.name = prefs.name
@@ -374,11 +376,19 @@ function detail() {
 function render() {
   for (const k of ['permissions', 'role', 'leave', 'mic', 'ears', 'share', 'add'])
     $(k).disabled = !state
+  $('leave').disabled = !state && !connecting
+  $('leave').title = connecting ? 'Cancel connection' : 'Disconnect'
   $('treeTitle').textContent = state ? 'Channels' : 'Bookmarks'
   $('status').className = state ? 'online' : ''
   $('status').innerHTML = btn(
     'signal',
-    state ? 'Connected · ' + address : connecting ? 'Connecting…' : 'Disconnected',
+    retrying
+      ? 'Reconnecting · ' + address + ' · Attempt ' + retrying.attempt
+      : state
+        ? 'Connected · ' + address
+        : connecting
+          ? 'Connecting…'
+          : 'Disconnected',
   )
   $('who').innerHTML = state
     ? avatar(me()) + esc(me().name + ' · ' + roleOf(me()).name)
@@ -395,6 +405,17 @@ function render() {
   } else {
     bookmarks()
     login()
+    if (retrying) {
+      $('home').innerHTML =
+        '<div class="hero"><img src="logo.png"><div><h1>Reconnecting…</h1><p>' +
+        esc(address) +
+        ' · Attempt ' +
+        retrying.attempt +
+        '</p></div></div><p>Returning to ' +
+        esc(retrying.room) +
+        ' when the connection recovers.</p><div class="actions"><button type="button" id="cancelRetry">Cancel</button></div>'
+      $('cancelRetry').onclick = () => bridge.quit()
+    }
     $('ping').textContent = '— ms'
   }
   showLog()
@@ -460,7 +481,28 @@ bridge.on((kind, m) => {
     }
     return
   }
+  if (kind === 'retry') {
+    if (state) {
+      retrying = { room: room(me().room).name }
+      drafts.set(tab, $('message').value)
+      const pending = new Map(drafts)
+      media.reset()
+      state = null
+      requestOn = pttDown = false
+      dialog.close()
+      $('menu').hidden = true
+      resetChats()
+      for (const [k, v] of pending) drafts.set(k, v)
+      bindKeys()
+    }
+    retrying = { ...retrying, attempt: m.attempt }
+    connecting = true
+    render()
+    return
+  }
   if (kind === 'certificate-change') {
+    retrying = null
+    resetChats()
     verifyCertificate(m)
     return
   }
@@ -473,6 +515,7 @@ bridge.on((kind, m) => {
     return
   }
   if (kind === 'closed') {
+    retrying = null
     media.reset()
     state = null
     connecting = false
@@ -510,6 +553,8 @@ bridge.on((kind, m) => {
   if (m.t === 'state') {
     const prev = me(),
       prior = state
+    const resumed = retrying
+    retrying = null
     state = m
     if (prev) {
       const inRoom = m.users.filter((u) => u.room === me().room)
@@ -544,6 +589,7 @@ bridge.on((kind, m) => {
       log('server', 'Joined ' + room(tab).name)
       if (!state.history) log(tab, 'Joined ' + room(tab).name)
     }
+    if (resumed) notice('Reconnected · ' + room(me().room).name + ' · Microphone muted')
     if (prev?.live && !me().live) media.stopScreen()
     render()
   }
@@ -564,6 +610,7 @@ $('composer').onsubmit = compose
 for (const b of document.querySelectorAll('[data-icon]'))
   b.innerHTML = btn(b.dataset.icon, b.textContent)
 $('open').onclick = $('connect').onclick = () => {
+  if (retrying) return bridge.quit()
   login()
   if (!state) $('home').elements.address.focus()
 }

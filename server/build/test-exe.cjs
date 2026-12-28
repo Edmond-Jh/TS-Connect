@@ -43,6 +43,7 @@ async function launch(first) {
   const state = await send({
     t: 'login',
     name: 'Test',
+    resumeRoom: first ? 'missing' : 'two',
     password: first ? '' : 'test-only',
     pub: keys.publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
     sig: crypto
@@ -50,12 +51,16 @@ async function launch(first) {
       .toString('base64'),
   })
   if (first) {
+    assert.equal(state.users[0].room, 'lobby')
     const owner = await send({ t: 'claim', key: read('data/state.json').key })
     assert.equal(owner.users[0].role, 'owner')
     await send({ t: 'create', name: 'Persistent' })
+    await send({ t: 'join', id: 'two' })
     await send({ t: 'chat', text: 'Survives restart' })
   } else {
-    const saved = await send({ t: 'history', key: 'lobby' })
+    assert.equal(state.users[0].room, 'two')
+    assert(state.users[0].muted && !state.users[0].live)
+    const saved = await send({ t: 'history', key: 'two' })
     assert.equal(saved.items[0].text, 'Survives restart')
     assert.equal(state.name, 'Restart Test')
     assert.equal(state.users[0].role, 'owner')
