@@ -303,6 +303,17 @@ function tree() {
               icon('headphones-off') +
               '</span>'
             : '')
+        if (u.live && u !== me() && u.room === me().room) {
+          const toggle = document.createElement('button')
+          toggle.className = 'joinStream'
+          toggle.textContent = watching === u.id ? 'Leave' : 'Join Stream'
+          toggle.onclick = (e) => {
+            e.stopPropagation()
+            watchStream(watching === u.id ? null : u.id)
+          }
+          toggle.ondblclick = (e) => e.stopPropagation()
+          b.querySelector('.badge').replaceWith(toggle)
+        }
         b.onclick = () => {
           selected = u
           detail()
@@ -343,6 +354,7 @@ function detail() {
           ['Your role', roleOf(me()).name],
         ]
   if (stage(box)) return
+  const offers = state.users.filter((x) => x.live && x.room === me().room && x !== me())
   const content =
     '<div class="banner">' +
     (u ? avatar(u) : icon(r ? 'volume-2' : 'server')) +
@@ -359,6 +371,18 @@ function detail() {
         'px"></em>',
     ).join('') +
     '</section></div>' +
+    offers
+      .map(
+        (x) =>
+          '<div class="streamOffer">' +
+          avatar(x) +
+          '<strong>' +
+          esc(x.name) +
+          '</strong><b class="badge">LIVE</b><button class="primary" data-watch="' +
+          x.id +
+          '">Join Stream</button></div>',
+      )
+      .join('') +
     '<div class="info"><div class="label">INFORMATION</div>' +
     rows.map(([k, v]) => '<p>' + k + '<span>' + esc(v) + '</span></p>').join('') +
     (r && r.id !== me().room
@@ -370,6 +394,8 @@ function detail() {
   if (box.dataset.last === content && box.querySelector('.banner')) return
   box.dataset.last = content
   box.innerHTML = content
+  for (const b of box.querySelectorAll('[data-watch]'))
+    b.onclick = () => watchStream(Number(b.dataset.watch))
   if ($('join')) $('join').onclick = () => join(r.id)
   if ($('assign')) $('assign').onclick = () => assign(u)
 }
@@ -420,7 +446,7 @@ function render() {
   }
   showLog()
 }
-function verifyCertificate({ host, previous }) {
+function verifyCertificate({ host, previous, current }) {
   connecting = false
   render()
   log('server', 'Certificate changed for ' + host + '. Verification required.')
@@ -440,7 +466,9 @@ function verifyCertificate({ host, previous }) {
         'text',
         'required autocomplete="off" spellcheck="false" placeholder="Paste the full fingerprint"',
       ) +
-      '<div id="formError" role="alert"></div>',
+      '<div id="formError" role="alert"></div><details><summary>New SHA-256</summary><code style="overflow-wrap:anywhere">' +
+      esc(current) +
+      '</code></details><button type="button" class="danger" id="replacePin">Forget this server fingerprint &amp; reconnect…</button>',
     'Verify and reconnect',
     () => {},
   )
@@ -453,6 +481,13 @@ function verifyCertificate({ host, previous }) {
     },
     { once: true },
   )
+  $('replacePin').onclick = async () => {
+    if (!(await bridge.replacePin())) return
+    submitted = true
+    dialog.close()
+    connecting = true
+    render()
+  }
   form.onsubmit = async (event) => {
     event.preventDefault()
     const fingerprint = form.elements.fingerprint.value
@@ -467,6 +502,10 @@ function verifyCertificate({ host, previous }) {
   }
 }
 bridge.on((kind, m) => {
+  if (kind === 'data' && m?.t === 'viewers') return media.audience(m.count)
+  if (kind === 'congested') return media.congested()
+  if (kind === 'data' && m?.t === 'keyframe') return media.keyframe()
+  if (kind === 'update-progress') return updateProgress(m)
   if (kind === 'screen-pcm') return media.screenAudio(m)
   if (kind === 'audio-ended') {
     media.audioEnded()
@@ -642,7 +681,8 @@ $('share').onclick = async () => {
       'Share screen',
       '<label>Screen or window</label><select name="source">' +
         list.map((x) => '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>').join('') +
-        '</select><label>Quality</label><select name="quality"><option>720p30</option><option>1080p30</option><option>1080p60</option></select><br>' +
+        '</select><label>Quality</label><select name="quality"><option>480p15</option><option>540p30</option><option selected>720p30</option><option>1080p30</option><option>1080p60</option></select><br>' +
+        '<label>Video bitrate</label><select name="rate"><option value="0">Auto · adapts to upload congestion</option><option value="800">0.8 Mbps · Low bandwidth</option><option value="1500">1.5 Mbps</option><option value="3000">3 Mbps</option><option value="5000">5 Mbps</option></select>' +
         '<label>Share audio</label><select name="audio"><option value="">No sound</option>' +
         list
           .filter((x) => x.id.startsWith('window:'))
@@ -653,7 +693,12 @@ $('share').onclick = async () => {
       'Start sharing',
       async (v) => {
         try {
-          await media.startScreen(v.source, v.audio, ...v.quality.split('p').map(Number))
+          await media.startScreen(
+            v.source,
+            v.audio,
+            ...v.quality.split('p').map(Number),
+            Number(v.rate),
+          )
         } catch (e) {
           media.stopScreen()
           send({ t: 'live', value: false })

@@ -74,7 +74,7 @@ function connect(opts, expectedFingerprint, session = { token: crypto.randomUUID
     if (ws !== s) return
     if (changed) {
       pendingChange = { opts, fingerprint: changed }
-      emit('certificate-change', { host: url.host, previous: pins[url.host] })
+      emit('certificate-change', { host: url.host, previous: pins[url.host], current: changed })
     } else if (
       session.room &&
       !blocked &&
@@ -130,7 +130,22 @@ function connect(opts, expectedFingerprint, session = { token: crypto.randomUUID
   s.on('message', (buf, binary) => {
     if (ws !== s || !verified) return
     alive()
-    if (binary) return emit('media', buf)
+    if (binary) {
+      if (buf.length < 6) return
+      if (buf[0] !== 1) {
+        if (buf.readUInt32BE(1) !== s.watching) return
+        if (buf[0] !== 4) {
+          if ((s.inFlight || 0) >= 5) {
+            s.skipDelta = true
+            return
+          }
+          if (buf[0] === 3) s.skipDelta = false
+          if (s.skipDelta) return
+          s.inFlight = (s.inFlight || 0) + 1
+        }
+      }
+      return emit('media', buf)
+    }
     let m
     try {
       m = JSON.parse(buf)
@@ -147,6 +162,7 @@ function connect(opts, expectedFingerprint, session = { token: crypto.randomUUID
           name: opts.name,
           resumeRoom: session.room,
           session: session.token,
+          subscriptions: true,
           password: opts.password,
           pub: crypto
             .createPublicKey(key)
@@ -213,6 +229,7 @@ app.whenReady().then(() => {
     })
   }
   require('./capture')(ipcMain, emit)
+  require('./updates').register(ipcMain, win, emit)
   ipcMain.on('private-notification', (_, msg) => {
     if (
       !Notification.isSupported() ||
@@ -305,6 +322,25 @@ app.whenReady().then(() => {
     connect(pendingChange.opts, pendingChange.fingerprint)
     return true
   })
+  ipcMain.handle('replace-pin', () => {
+    if (!pendingChange) return false
+    const { opts, fingerprint } = pendingChange
+    const result = dialog.showMessageBoxSync(win, {
+      type: 'warning',
+      title: 'Replace trusted certificate?',
+      message: 'Trust this new certificate for ' + opts.address + '?',
+      detail:
+        'Compare this SHA-256 with the server owner before continuing. A different server could receive your password.\n\n' +
+        fingerprint,
+      buttons: ['Cancel', 'I verified it · Reconnect'],
+      defaultId: 0,
+      cancelId: 0,
+    })
+    if (result !== 1) return false
+    // Keep the previous pin until login succeeds, and reject a second change.
+    connect(opts, fingerprint)
+    return true
+  })
   ipcMain.on('cancel-change', () => {
     pendingChange = null
   })
@@ -318,9 +354,26 @@ app.whenReady().then(() => {
     emit('closed', 'Disconnected')
   })
   app.on('before-quit', cancelConnection)
+  ipcMain.on('video-consumed', () => {
+    if (ws?.inFlight) ws.inFlight--
+  })
   ipcMain.on('send', (_, v) => {
-    if (ws?.readyState === 1 && (!(v instanceof Uint8Array) || ws.bufferedAmount < 1500000))
-      ws.send(v instanceof Uint8Array ? v : JSON.stringify(v))
+    if (ws?.readyState !== 1) return
+    if (!(v instanceof Uint8Array)) {
+      if (v.t === 'watch') ws.watching = v.id
+      return ws.send(JSON.stringify(v))
+    }
+    if (v[0] === 1) {
+      if (ws.bufferedAmount < 512000) ws.send(v)
+      return
+    }
+    if (ws.bufferedAmount > 180000) {
+      if (!ws.waitForKey) emit('congested')
+      ws.waitForKey = true
+      return
+    }
+    if (v[0] === 3) ws.waitForKey = false
+    if (!ws.waitForKey) ws.send(v)
   })
   win.loadFile(path.join(__dirname, 'index.html'))
 })

@@ -10,6 +10,7 @@ const media = (() => {
   master.connect(ctx.destination)
   let micStream,
     screenStream,
+    viewers = 0,
     micRequest = 0,
     sessionId = 0
   const gains = new Map()
@@ -118,12 +119,28 @@ const media = (() => {
       setTimeout(() => quiet(id), 260),
     )
   }
+  const dsp = 'node_modules/@sapphi-red/web-noise-suppressor/dist/'
+  let rn, gate
+  async function prepareFilters() {
+    if (prefs.gate > -70)
+      await (gate ??= ctx.audioWorklet.addModule(dsp + 'noiseGate/workletProcessor.js'))
+    if (!prefs.enhanced) return
+    rn ??= Promise.all([
+      ctx.audioWorklet.addModule(dsp + 'rnnoise/workletProcessor.js'),
+      fetch(dsp + 'rnnoise.wasm').then((r) => r.arrayBuffer()),
+    ])
+    const [, bytes] = await rn
+    if (!WebAssembly.validate(bytes)) throw Error('RNNoise unavailable. Choose Standard in Audio.')
+    return bytes
+  }
   function stop(kind) {
     const task = active.get(kind)
     if (task) {
       active.delete(kind)
       task.reader?.cancel().catch(() => {})
       task.src?.disconnect()
+      task.denoise?.port.postMessage('destroy')
+      for (const node of task.filters || []) node.disconnect()
       task.dest?.stream.getTracks().forEach((t) => t.stop())
       if (task.encoder.state !== 'closed') task.encoder.close()
     }
@@ -162,7 +179,39 @@ const media = (() => {
       task.dest = ctx.createMediaStreamDestination()
       const level = ctx.createGain()
       level.gain.value = kind === 1 ? prefs.inputGain / 100 : 1
-      task.src.connect(level)
+      task.filters = []
+      let tail = task.src
+      function add(node) {
+        task.filters.push(node)
+        tail.connect(node)
+        tail = node
+        node.onprocessorerror = () =>
+          error(Error('Microphone filter failed. Choose Standard in Audio.'))
+        return node
+      }
+      function worklet(name, options) {
+        return new AudioWorkletNode(ctx, '@sapphi-red/web-noise-suppressor/' + name, {
+          channelCount: 1,
+          channelCountMode: 'explicit',
+          outputChannelCount: [1],
+          processorOptions: { maxChannels: 1, ...options },
+        })
+      }
+      if (config) {
+        const lowCut = add(ctx.createBiquadFilter())
+        lowCut.type = 'highpass'
+        lowCut.frequency.value = 85
+        task.denoise = add(worklet('rnnoise', { wasmBinary: config }))
+      }
+      if (prefs.gate > -70)
+        add(
+          worklet('noise-gate', {
+            openThreshold: prefs.gate,
+            closeThreshold: prefs.gate - 5,
+            holdMs: 240,
+          }),
+        )
+      tail.connect(level)
       level.connect(task.dest)
       track = task.dest.stream.getAudioTracks()[0]
     }
@@ -194,6 +243,11 @@ const media = (() => {
       task.frames = 0
       return
     }
+    if (isVideo) {
+      task.config = config
+      task.max = config.bitrate
+      task.changed = performance.now()
+    }
     let samples
     let last = -Infinity
     ;(async () => {
@@ -201,6 +255,7 @@ const media = (() => {
         const { value: f, done } = await task.reader.read()
         if (done) break
         try {
+          if (isVideo && !viewers) continue
           if (task.encoder.encodeQueueSize > 5) continue
           if (isVideo) {
             // Window captures can change aspect ratio mid-stream.
@@ -210,13 +265,32 @@ const media = (() => {
               task.encoder.configure(config)
               last = -Infinity
             }
-            const keyFrame = f.timestamp - last > 1500000
+            if (
+              task.autoRate &&
+              config.bitrate < task.max &&
+              performance.now() - task.changed > 10000
+            ) {
+              config.bitrate = Math.min(task.max, Math.round(config.bitrate * 1.15))
+              task.changed = performance.now()
+              task.reconfigure = true
+            }
+            if (task.reconfigure) {
+              task.encoder.configure(config)
+              task.reconfigure = false
+              last = -Infinity
+            }
+            const keyFrame = task.forceKey || f.timestamp - last > 1200000
+            task.forceKey = false
             if (keyFrame) last = f.timestamp
             task.encoder.encode(f, { keyFrame })
           } else {
             if (!samples || samples.length !== f.numberOfFrames)
               samples = new Float32Array(f.numberOfFrames)
             f.copyTo(samples, { format: 'f32-planar', planeIndex: 0 })
+            if (prefs.gate > -70 && !samples.some((v) => Math.abs(v) > 0.00001)) {
+              task.silence = (task.silence || 0) + f.numberOfFrames
+              if (task.silence > 4800) continue
+            } else task.silence = 0
             if (me()) speaking(me().id, samples)
             task.encoder.encode(f)
           }
@@ -232,11 +306,14 @@ const media = (() => {
     await ctx.resume()
     const room = me()?.room
     if (!room || request !== micRequest) return
+    const filter = await prepareFilters()
+    if (request !== micRequest || room !== me()?.room) return
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         deviceId: prefs.input ? { exact: prefs.input } : undefined,
         echoCancellation: prefs.echo,
-        noiseSuppression: prefs.noise,
+        noiseSuppression: prefs.noise && !prefs.enhanced,
+        channelCount: 1,
         autoGainControl: prefs.agc,
       },
     })
@@ -250,10 +327,10 @@ const media = (() => {
       stopMic()
       send({ t: 'mute', value: true })
     }
-    pump(track, 1)
+    pump(track, 1, filter)
     send({ t: 'mute', value: false })
   }
-  async function startScreen(id, sound, height, fps) {
+  async function startScreen(id, sound, height, fps, rate = 0) {
     stopScreen()
     const current = sessionId
     const room = me()?.room
@@ -269,6 +346,7 @@ const media = (() => {
       return
     }
     screenStream = stream
+    viewers = state.subscriptions ? 0 : 1
     const track = stream.getVideoTracks()[0]
     track.onended = () => {
       stopScreen()
@@ -286,11 +364,43 @@ const media = (() => {
     pump(track, 2, {
       ...video,
       framerate: fps,
-      bitrate: height === 1080 ? 6500000 : 3000000,
+      bitrate: rate
+        ? rate * 1000
+        : height <= 540
+          ? 900000
+          : height === 720
+            ? 2000000
+            : fps === 60
+              ? 5000000
+              : 3500000,
       latencyMode: 'realtime',
     })
+    active.get(2).autoRate = !rate
+  }
+  function congested() {
+    const t = active.get(2)
+    if (!t) return
+    t.forceKey = true
+    if (t.autoRate && performance.now() - t.changed > 1800) {
+      t.config.bitrate = Math.max(500000, Math.floor(t.config.bitrate * 0.7))
+      t.changed = performance.now()
+      t.reconfigure = true
+    }
+  }
+  function leaveStream(id) {
+    for (const k of [id + '-2', id + '-4']) {
+      const d = decoders.get(k)
+      if (d && d.state !== 'closed') d.close()
+      decoders.delete(k)
+      clocks.delete(k)
+    }
+    const uid = state?.users.find((u) => u.id === id)?.uid
+    const key = 'stream:' + uid
+    gains.get(key)?.disconnect()
+    gains.delete(key)
   }
   function screenAudio(bytes) {
+    if (!viewers) return
     const task = active.get(4)
     if (!task || task.encoder.state !== 'configured' || task.encoder.encodeQueueSize > 5) return
     const f = new AudioData({
@@ -307,21 +417,48 @@ const media = (() => {
       f.close()
     }
   }
+  let frames = 0,
+    bytesReceived = 0,
+    sampledAt = performance.now()
+  setInterval(() => {
+    const now = performance.now(),
+      seconds = (now - sampledAt) / 1000
+    const label = document.querySelector('.streamMixer .stats')
+    if (label)
+      label.textContent =
+        Math.round(frames / seconds) +
+        ' fps · ' +
+        ((bytesReceived * 8) / seconds / 1000000).toFixed(2) +
+        ' Mbps · ' +
+        $('ping').textContent
+    frames = bytesReceived = 0
+    sampledAt = now
+  }, 1000)
   function receive(packet) {
+    if (packet.byteLength < 6) return
     const kind = packet[0],
       id = new DataView(packet.buffer, packet.byteOffset).getUint32(1)
     const user = state?.users.find((u) => u.id === id && u.room === me()?.room)
-    if (!user) return
+    if (!user || (kind !== 1 && (watching !== id || !user.live))) return
+    if (kind !== 1) bytesReceived += packet.byteLength
     const visual = kind === 2 || kind === 3,
       k = id + '-' + (visual ? 2 : kind)
     if (visual && (!$('screen' + id) || !user.live)) return
     let d = decoders.get(k)
+    if (visual && d?.decodeQueueSize > 4) {
+      d.close()
+      decoders.delete(k)
+      d = null
+    }
     if (!d) {
       if (kind === 2) return
       d = new (visual ? VideoDecoder : AudioDecoder)({
-        error: () => decoders.delete(k),
+        error: () => {
+          if (decoders.get(k) === d) decoders.delete(k)
+        },
         output: (f) => {
           try {
+            if (decoders.get(k) !== d) return
             if (visual) {
               const c = $('screen' + id)
               if (!c) return
@@ -330,13 +467,15 @@ const media = (() => {
                 c.height = f.displayHeight
               }
               c.getContext('2d').drawImage(f, 0, 0)
+              frames++
             } else {
               const b = ctx.createBuffer(f.numberOfChannels, f.numberOfFrames, f.sampleRate)
               for (let i = 0; i < f.numberOfChannels; i++)
                 f.copyTo(b.getChannelData(i), { format: 'f32-planar', planeIndex: i })
               const now = ctx.currentTime
               let at = clocks.get(k) || 0
-              if (at < now || at > now + 0.35) at = now + 0.045
+              if (at > now + 0.18) return
+              if (at < now) at = now + 0.045
               const src = ctx.createBufferSource()
               src.buffer = b
               src.connect(mix(kind === 4 ? 'stream:' + user.uid : user.uid))
@@ -362,6 +501,17 @@ const media = (() => {
   }
   return {
     startMic,
+    congested,
+    audience: (n) => {
+      viewers = n
+      const t = active.get(2)
+      if (t && n) t.forceKey = true
+    },
+    leaveStream,
+    keyframe: () => {
+      const t = active.get(2)
+      if (t) t.forceKey = true
+    },
     stopMic,
     startScreen,
     stopScreen,

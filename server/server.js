@@ -36,19 +36,36 @@ const role = (u) => db.roles.find((r) => r.id === db.grants[u.uid]) || db.roles[
 const send = (s, m) => {
   if (s.readyState === 1) s.send(JSON.stringify(m))
 }
-function state() {
-  const users = Array.from(clients.values(), (s) => ({ ...s.user, role: role(s.user).id }))
+function clearViewers(id) {
+  for (const p of clients.values()) if (p.watching === id) p.watching = null
+}
+function audience() {
+  const audiences = new Map()
   for (const s of clients.values())
+    if (s.watching != null) audiences.set(s.watching, (audiences.get(s.watching) || 0) + 1)
+  for (const s of clients.values()) {
+    if (s.optIn && s.user.live && s.viewers !== (audiences.get(s.user.id) || 0)) {
+      s.viewers = audiences.get(s.user.id) || 0
+      send(s, { t: 'viewers', count: s.viewers })
+    }
+  }
+}
+function state() {
+  audience()
+  const users = Array.from(clients.values(), (s) => ({ ...s.user, role: role(s.user).id }))
+  for (const s of clients.values()) {
     send(s, {
       t: 'state',
       protocol: 2,
       history: true,
+      subscriptions: true,
       name,
       rooms: db.rooms,
       roles: db.roles,
       users,
       me: s.user.id,
     })
+  }
 }
 let serial = 0,
   history
@@ -64,7 +81,10 @@ function connect(s) {
   s.on('error', () => s.terminate())
   s.on('close', () => {
     clearTimeout(timer)
-    if (s.user && clients.delete(s.user.id)) state()
+    if (s.user && clients.delete(s.user.id)) {
+      clearViewers(s.user.id)
+      state()
+    }
   })
   let epoch = 0,
     bytes = 0,
@@ -88,9 +108,21 @@ function connect(s) {
       if (!u || buf.length < 6 || ![1, 2, 3, 4].includes(buf[0])) return
       if (buf[0] === 1 ? u.muted : !u.live || !role(u).share) return
       buf.writeUInt32BE(u.id, 1)
-      for (const p of clients.values())
-        if (p !== s && p.user.room === u.room && p.readyState === 1 && p.bufferedAmount < 2000000)
-          p.send(buf)
+      for (const p of clients.values()) {
+        if (p === s || p.user.room !== u.room || p.readyState !== 1) continue
+        if (buf[0] === 1) {
+          if (p.bufferedAmount < 512000) p.send(buf)
+          continue
+        }
+        // Never queue an entire stream behind a slow listener's voice traffic.
+        if (p.watching !== u.id) continue
+        if (p.bufferedAmount > 128000) {
+          p.waitForKey.add(u.id)
+          continue
+        }
+        if (buf[0] === 3) p.waitForKey.delete(u.id)
+        if (!p.waitForKey.has(u.id)) p.send(buf)
+      }
       return
     }
     let m
@@ -124,10 +156,13 @@ function connect(s) {
           typeof m.session === 'string' && /^[a-f0-9-]{36}$/.test(m.session) ? m.session : null
         if (previous) {
           if (!token || previous.token !== token) return s.close(4001, 'Identity already connected')
+          clearViewers(previous.user.id)
           clients.delete(previous.user.id)
           previous.close(4004, 'Session resumed')
         }
         s.token = token
+        s.optIn = m.subscriptions === true
+        s.waitForKey = new Set()
         if (clients.size >= Number(process.env.MAX_USERS || 50)) return s.close(4002, 'Server full')
         clearTimeout(timer)
         s.user = {
@@ -229,12 +264,36 @@ function connect(s) {
       case 'mute':
         u.muted = !!m.value
         break
+      case 'watch': {
+        if (!s.optIn) return
+        s.watching = null
+        s.waitForKey.clear()
+        if (m.id === null) return audience()
+        const remote = clients.get(m.id)
+        if (!remote || remote === s || !remote.user.live || remote.user.room !== u.room) {
+          audience()
+          return fail('Stream ended')
+        }
+        s.watching = m.id
+        audience()
+        s.waitForKey.add(m.id)
+        if ((remote.nextKey || 0) < Date.now()) {
+          remote.nextKey = Date.now() + 700
+          send(remote, { t: 'keyframe' })
+        }
+        return
+      }
       case 'live':
         if (m.value && !role(u).share) return fail('Screen sharing is disabled for this role')
+        s.viewers = undefined
         u.live = !!m.value
+        if (!u.live) clearViewers(u.id)
         break
       case 'join':
         if (!room(m.id)) return fail('Unknown channel')
+        clearViewers(u.id)
+        s.watching = null
+        s.waitForKey.clear()
         u.room = m.id
         u.live = false
         u.muted = true
@@ -280,7 +339,10 @@ function connect(s) {
           if (!target || target === u || !db.roles.some((r) => r.id === m.role && r.id !== 'owner'))
             return fail('Invalid assignment')
           db.grants[target.uid] = m.role
-          if (!role(target).share) target.live = false
+          if (!role(target).share) {
+            target.live = false
+            clearViewers(target.id)
+          }
         }
         save()
         break
@@ -339,7 +401,7 @@ async function start(destination) {
     console.log(name, 'TCP', server.address().port, 'SHA256', fingerprint)
     console.log('Server data:', dir)
     console.log(
-      'TS Connect Server 0.2.3 | Listening on',
+      'TS Connect Server 0.2.4 | Listening on',
       bind,
       '| Max users:',
       process.env.MAX_USERS || 50,

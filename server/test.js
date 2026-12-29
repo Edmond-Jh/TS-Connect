@@ -23,6 +23,7 @@ server.stdout.once('data', async (chunk) => {
       if (m.t === 'challenge')
         s.act('login', {
           name,
+          subscriptions: true,
           password: '',
           pub: keys.publicKey.export({ format: 'der', type: 'spki' }).toString('base64'),
           sig: crypto.sign(null, Buffer.from(m.nonce), keys.privateKey).toString('base64'),
@@ -38,6 +39,47 @@ server.stdout.once('data', async (chunk) => {
     const a = await login('A'),
       b = await login('B'),
       c = await login('C')
+    const d = await login('Observer')
+    a.act('live', { value: true })
+    await wait(100)
+    const frame = (kind) => a.send(Buffer.from([kind, 0, 0, 0, 0, 42]))
+    frame(3)
+    frame(4)
+    await wait(100)
+    assert(!b.data.some(Buffer.isBuffer))
+    const viewers = () => a.data.filter((m) => m.t === 'viewers').at(-1).count
+    assert.equal(viewers(), 0)
+    b.act('watch', { id: a.state.me })
+    await wait(100)
+    frame(2)
+    frame(3)
+    frame(2)
+    frame(4)
+    await wait(100)
+    assert.deepEqual(
+      b.data.filter(Buffer.isBuffer).map((p) => p[0]),
+      [3, 2, 4],
+    )
+    assert.equal(viewers(), 1)
+    assert(!d.data.some(Buffer.isBuffer))
+    b.act('watch', { id: null })
+    await wait(100)
+    assert.equal(viewers(), 0)
+    frame(3)
+    frame(4)
+    await wait(100)
+    assert.equal(b.data.filter(Buffer.isBuffer).length, 3)
+    b.act('watch', { id: a.state.me })
+    b.act('join', { id: 'afk' })
+    b.act('join', { id: 'lobby' })
+    await wait(100)
+    frame(3)
+    await wait(100)
+    assert.equal(b.data.filter(Buffer.isBuffer).length, 3)
+    a.act('live', { value: false })
+    d.close()
+    await wait(100)
+    console.log('PASS stream join, isolation, leave and channel switch')
     const key = JSON.parse(fs.readFileSync(dir + '/state.json')).key
     a.act('claim', { key })
     c.act('join', { id: 'afk' })

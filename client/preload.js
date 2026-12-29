@@ -5,9 +5,19 @@ contextBridge.exposeInMainWorld('controls', {
   attention: () => i.send('attention'),
 })
 contextBridge.exposeInMainWorld('bridge', {
-  on: (f) => i.on('event', (_, a, b) => f(a, b)),
+  on: (f) =>
+    i.on('event', (_, a, b) => {
+      try {
+        f(a, b)
+      } finally {
+        if (a === 'media' && (b[0] === 2 || b[0] === 3)) i.send('video-consumed')
+      }
+    }),
   connect: (o) => i.send('connect', o),
   verifyChange: (fingerprint) => i.invoke('verify-change', fingerprint),
+  replacePin: () => i.invoke('replace-pin'),
+  updates: () => i.invoke('updates'),
+  install: (version) => i.invoke('install', version),
   cancelChange: () => i.send('cancel-change'),
   quit: () => i.send('quit'),
   send: (v) => i.send('send', v),

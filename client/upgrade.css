@@ -324,3 +324,49 @@ output {
   margin: 0 auto 8px;
   color: #b1b8ff;
 }
+.streamOffer {
+  margin: 16px 24px;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #303342;
+  border: 1px solid #444960;
+  border-radius: 10px;
+}
+.streamOffer strong {
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 15px;
+}
+.streamOffer button {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.joinStream {
+  color: white;
+  background: #555fdb;
+  font-size: 11px;
+  padding: 3px 7px;
+  flex-shrink: 0;
+  height: 22px;
+}
+.joinStream:hover {
+  background: #6875ff;
+}
+#stage .leaveStream {
+  left: 12px;
+  background: #992d46da;
+}
+#stage .leaveStream:hover {
+  background: #c33c58;
+}
+#replacePin {
+  margin-top: 14px;
+  font-size: 12px;
+}
+#updates {
+  font-size: 12px;
+}

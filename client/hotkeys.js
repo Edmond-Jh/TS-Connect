@@ -15,7 +15,9 @@ module.exports = function (ipc, emit) {
     })
     timer = setInterval(() => {
       for (const k of keys) {
-        const down = k.codes.every((v) => !!(read(v) & 0x8000))
+        const held = (v) => !!(read(v) & 0x8000)
+        const down =
+          k.codes.every(held) && [16, 17, 18].every((v) => k.codes.includes(v) || !held(v))
         if (k.held !== null && down !== k.held) emit('shortcut', { action: k.action, down })
         k.held = down
       }

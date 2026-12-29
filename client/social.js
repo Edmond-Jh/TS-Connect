@@ -150,6 +150,7 @@ function receiveSocial(m) {
   if (tab !== k) showLog()
 }
 function resetChats() {
+  watching = null
   conversations.clear()
   pages.clear()
   pokeQueue.length = 0
@@ -282,9 +283,21 @@ function refreshFullscreenButtons() {
 }
 document.addEventListener('fullscreenchange', refreshFullscreenButtons)
 
+let watching = null
+function watchStream(id) {
+  if (watching !== null) media.leaveStream(watching)
+  watching = id
+  send({ t: 'watch', id })
+  tree()
+  detail()
+}
 function stage(box) {
   const members = state.users.filter((u) => u.room === me().room)
-  const streams = members.filter((u) => u.live)
+  if (watching !== null && !members.some((u) => u.id === watching && u.live)) {
+    media.leaveStream(watching)
+    watching = null
+  }
+  const streams = members.filter((u) => u.live && (u === me() || u.id === watching))
   box.classList.toggle('streaming', !!streams.length)
   if (!streams.length) return false
   if (!$('stage')) {
@@ -329,6 +342,11 @@ function stage(box) {
       fit.textContent = cell.classList.toggle('crop') ? 'Fit entire screen' : 'Fill frame'
     }
     if (u !== me()) {
+      const leave = document.createElement('button')
+      leave.className = 'leaveStream'
+      leave.textContent = 'Leave stream'
+      leave.onclick = () => watchStream(null)
+      cell.append(leave)
       cell.oncontextmenu = (e) => {
         e.preventDefault()
         e.stopPropagation()
@@ -343,7 +361,8 @@ function stage(box) {
           esc(u.name) +
           '</strong>' +
           range('Volume', 'streamGain', v.volume) +
-          check('Mute stream', 'streamMuted', v.muted)
+          check('Mute stream', 'streamMuted', v.muted) +
+          '<p class="stats hint">Measuring stream…</p>'
         cell.append(panel)
         const rect = cell.getBoundingClientRect()
         panel.style.left =

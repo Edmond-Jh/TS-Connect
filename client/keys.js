@@ -4,6 +4,20 @@ function keyCode(code) {
   if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return 111 + Number(code.slice(1))
   if (/^Numpad[0-9]$/.test(code)) return 96 + Number(code.at(-1))
   return {
+    NumpadAdd: 107,
+    NumpadSubtract: 109,
+    NumpadMultiply: 106,
+    NumpadDivide: 111,
+    NumpadDecimal: 110,
+    Backspace: 8,
+    Enter: 13,
+    NumpadEnter: 13,
+    Pause: 19,
+    ScrollLock: 145,
+    NumLock: 144,
+    Semicolon: 186,
+    Quote: 222,
+    IntlBackslash: 226,
     Space: 32,
     Tab: 9,
     CapsLock: 20,

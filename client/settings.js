@@ -8,6 +8,8 @@ const prefs = {
   notifications: true,
   echo: true,
   noise: true,
+  enhanced: false,
+  gate: -54,
   agc: true,
   mode: 'open',
   ptt: 'KeyV',
@@ -151,7 +153,30 @@ async function bindKeys() {
   }
 }
 function pretty(code) {
-  return code.replace(/Key(?=[A-Z])|Digit/g, '').replaceAll('+', ' + ') || 'Not set'
+  if (code === 'Shift+Equal') return '+ (Shift + =)'
+  const labels = {
+    Equal: '=',
+    NumpadAdd: 'Num +',
+    NumpadSubtract: 'Num −',
+    NumpadMultiply: 'Num ×',
+    NumpadDivide: 'Num /',
+    NumpadDecimal: 'Num .',
+    Minus: '−',
+    Slash: '/',
+    Semicolon: ';',
+    Comma: ',',
+    Period: '.',
+    Quote: "'",
+    Backquote: '`',
+    BracketLeft: '[',
+    BracketRight: ']',
+  }
+  return (
+    code
+      .split('+')
+      .map((k) => labels[k] || k.replace(/Key(?=[A-Z])|Digit/g, ''))
+      .join(' + ') || 'Not set'
+  )
 }
 function setup(first = false, section = 'Profile') {
   releaseTalk()
@@ -196,8 +221,12 @@ function setup(first = false, section = 'Profile') {
     '<div class="pair"><button type="button" id="refreshDevices">Refresh devices</button><button type="button" id="testTone">Test current output</button></div>' +
     '<label>Transmission mode</label><select name="mode"><option value="open">Open mic</option><option value="ptt">Push to talk</option></select>' +
     record('ptt') +
+    '<label>Noise suppression</label><select name="denoise"><option value="off">Off</option><option value="standard">Standard · low CPU</option><option value="strong">Enhanced · RNNoise + low-cut filter</option></select>' +
+    '<label class="meter">Noise gate <output id="gateValue"></output></label><input type="range" min="-70" max="-25" name="gate" value="' +
+    prefs.gate +
+    '">' +
+    '<p class="hint">Move right to block quiet background sounds. Move left if words get cut off. Far left disables the gate.</p>' +
     '<div class="checks">' +
-    check('Noise suppression', 'noise', prefs.noise) +
     check('Echo cancellation', 'echo', prefs.echo) +
     check('Automatic gain', 'agc', prefs.agc) +
     '</div><p class="hint">Open mic starts muted when joining. Hold the assigned key to talk in PTT mode.</p>'
@@ -205,7 +234,7 @@ function setup(first = false, section = 'Profile') {
     record('mute') +
     record('deafen') +
     record('stop') +
-    '<p class="hint">Click a shortcut, then press a key or combination. These keys also work in the background. Set Push to talk in Audio.</p>'
+    '<p class="hint">Click a shortcut, then press a key or combination. Num + and Shift + = are separate bindings. These keys also work in the background. Set Push to talk in Audio.</p>'
   const layouts = { Profile: profile, Audio: audio, Keybinds: keyPage }
   const body =
     (first
@@ -287,7 +316,7 @@ function setup(first = false, section = 'Profile') {
         e.preventDefault()
         if (e.repeat || ['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return
         if (!keyCode(e.code) || e.metaKey)
-          return error('Choose a letter, number, function or navigation key.')
+          return error('Unsupported shortcut. Try Num +, Shift + =, punctuation or a function key.')
         bindings[k] = [
           e.ctrlKey ? 'Ctrl' : '',
           e.shiftKey ? 'Shift' : '',
@@ -305,6 +334,10 @@ function setup(first = false, section = 'Profile') {
       }
     }
     f.mode.value = prefs.mode
+    f.denoise.value = prefs.enhanced ? 'strong' : prefs.noise ? 'standard' : 'off'
+    f.gate.oninput = () =>
+      ($('gateValue').textContent = Number(f.gate.value) <= -70 ? 'Off' : f.gate.value + ' dB')
+    f.gate.oninput()
     wireRange('inputGain')
     wireRange('outputGain')
     for (const k of ['input', 'output'])
@@ -376,19 +409,25 @@ function setup(first = false, section = 'Profile') {
       for (const k of Object.keys(keys)) next[k] = bindings[k]
       for (const k of ['input', 'output', 'mode']) next[k] = v[k] ?? prefs[k]
       for (const k of ['inputGain', 'outputGain']) next[k] = Number(v[k])
-      for (const k of ['echo', 'noise', 'agc']) next[k] = !!v[k]
+      next.enhanced = v.denoise === 'strong'
+      next.noise = v.denoise !== 'off'
+      next.gate = Number(v.gate)
+      for (const k of ['echo', 'agc']) next[k] = !!v[k]
     }
     const restart =
       requestOn &&
       next.mode === 'open' &&
       prefs.mode === 'open' &&
-      ['input', 'inputGain', 'echo', 'noise', 'agc'].some((k) => next[k] !== prefs[k])
+      ['input', 'inputGain', 'echo', 'noise', 'agc', 'enhanced', 'gate'].some(
+        (k) => next[k] !== prefs[k],
+      )
     if (requestOn && (restart || next.mode !== prefs.mode)) switchMic(false)
     if (next.mode !== prefs.mode) hardMute = false
+    const profileChanged = next.name !== prefs.name || next.image !== prefs.image
     Object.assign(prefs, next)
     localStorage.preferences = JSON.stringify(prefs)
     dialog.close()
-    publish()
+    if (profileChanged) publish()
     if (state) {
       tree()
       detail()
