@@ -370,3 +370,69 @@ output {
 #updates {
   font-size: 12px;
 }
+
+#updates.ready {
+  background: #188554;
+  color: white;
+  font-weight: 600;
+}
+#updates.ready:hover {
+  background: #1b9861;
+}
+#ears.danger,
+#mic.danger,
+#ears.danger svg,
+#mic.danger svg,
+.row .micMuted svg,
+.row .deafened svg {
+  color: #ff5669;
+}
+.micMuted {
+  display: inline-flex;
+}
+#stage .backGrid {
+  top: 12px;
+  left: 12px;
+  bottom: auto;
+}
+.voiceCount {
+  max-width: 60%;
+  pointer-events: none;
+}
+.voiceCount b {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#stage > div {
+  container-type: inline-size;
+}
+@container (max-width:340px) {
+  #stage .fitToggle {
+    display: none;
+  }
+}
+#attach {
+  white-space: nowrap;
+}
+#logs .dmPhoto {
+  width: 190px;
+  height: 120px;
+  object-fit: contain;
+  vertical-align: top;
+  cursor: zoom-in;
+  background: #16171c;
+  border-radius: 8px;
+  margin: 4px;
+}
+dialog.photoPreview {
+  width: fit-content;
+  max-width: 95vw;
+  padding: 6px;
+  cursor: zoom-out;
+}
+.photoPreview img {
+  display: block;
+  max-width: 90vw;
+  max-height: 85vh;
+}

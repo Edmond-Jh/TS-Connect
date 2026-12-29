@@ -150,7 +150,8 @@ function receiveSocial(m) {
   if (tab !== k) showLog()
 }
 function resetChats() {
-  watching = null
+  watching.clear()
+  focused = null
   conversations.clear()
   pages.clear()
   pokeQueue.length = 0
@@ -179,9 +180,62 @@ function openDM(u) {
   conversations.set(k, u.name)
   selectChat(k)
 }
+async function sendPhoto(file, peer) {
+  if (!peer || !file) return
+  try {
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 12 * 1024 * 1024)
+      throw Error('Choose a JPG, PNG or WebP under 12 MB.')
+    const bitmap = await createImageBitmap(file)
+    let photo
+    try {
+      const canvas = document.createElement('canvas')
+      for (const edge of [1600, 1200, 900, 640, 420]) {
+        const scale = Math.min(1, edge / Math.max(bitmap.width, bitmap.height))
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+        const ctx = canvas.getContext('2d')
+        ctx.fillStyle = '#fff'
+        ctx.fillRect(0, 0, canvas.width, canvas.height)
+        ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+        photo = canvas.toDataURL('image/jpeg', 0.8)
+        if (photo.length <= 300000) break
+      }
+    } finally {
+      bitmap.close()
+    }
+    if (
+      tab !== 'dm:' + peer.uid ||
+      !state?.photos ||
+      !state.users.some((u) => u.uid === peer.uid && u.id === peer.id)
+    )
+      return notice('Conversation changed. Select the photo again.')
+    send({ t: 'dm', uid: peer.uid, id: peer.id, photo })
+  } catch (e) {
+    notice(e.message)
+  }
+}
+document.getElementById('attach').onclick = () => {
+  const peer = state?.users.find((u) => u.uid === tab.slice(3))
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.accept = 'image/jpeg,image/png,image/webp'
+  input.onchange = () => sendPhoto(input.files[0], peer)
+  input.click()
+}
+document.getElementById('logs').addEventListener('click', (e) => {
+  if (!e.target.matches('.dmPhoto')) return
+  const preview = document.createElement('dialog')
+  preview.className = 'photoPreview'
+  preview.append(e.target.cloneNode())
+  preview.onclick = () => preview.close()
+  preview.onclose = () => preview.remove()
+  document.body.append(preview)
+  preview.showModal()
+})
 function showLog() {
   const direct = tab.startsWith('dm:'),
     partner = direct && state?.users.find((u) => u.uid === tab.slice(3))
+  $('attach').hidden = !(partner && state.photos)
   const page = pages.get(tab)
   const lines = page
     ? [...page.rows.values()]
@@ -202,7 +256,11 @@ function showLog() {
             '</small><b>' +
             esc(m.name) +
             '</b>  <bdi>' +
-            esc(m.text) +
+            (direct &&
+            typeof m.photo === 'string' &&
+            /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(m.photo)
+              ? '<img class="dmPhoto" alt="Photo" loading="lazy" src="' + m.photo + '">'
+              : esc(m.text)) +
             '</bdi>',
         )
     : logs[tab] || []
@@ -283,21 +341,32 @@ function refreshFullscreenButtons() {
 }
 document.addEventListener('fullscreenchange', refreshFullscreenButtons)
 
-let watching = null
+const watching = new Set()
+let focused = null
 function watchStream(id) {
-  if (watching !== null) media.leaveStream(watching)
-  watching = id
-  send({ t: 'watch', id })
+  const leave = watching.has(id)
+  if (!state.multi) {
+    for (const old of watching) media.leaveStream(old)
+    watching.clear()
+  }
+  if (leave) {
+    media.leaveStream(id)
+    watching.delete(id)
+  } else watching.add(id)
+  focused = null
+  send({ t: 'watch', id: leave && !state.multi ? null : id, multi: !!state.multi, leave })
   tree()
   detail()
 }
 function stage(box) {
   const members = state.users.filter((u) => u.room === me().room)
-  if (watching !== null && !members.some((u) => u.id === watching && u.live)) {
-    media.leaveStream(watching)
-    watching = null
-  }
-  const streams = members.filter((u) => u.live && (u === me() || u.id === watching))
+  for (const id of watching)
+    if (!members.some((u) => u.id === id && u.live)) {
+      media.leaveStream(id)
+      watching.delete(id)
+    }
+  const streams = members.filter((u) => u.live && (u === me() || watching.has(u.id)))
+  if (streams.length < 2 || !streams.some((u) => u.id === focused)) focused = null
   box.classList.toggle('streaming', !!streams.length)
   if (!streams.length) return false
   if (!$('stage')) {
@@ -308,13 +377,27 @@ function stage(box) {
   for (const cell of [...grid.children])
     if (!streams.some((u) => String(u.id) === cell.dataset.user)) cell.remove()
   grid.style.gridTemplateColumns =
-    'repeat(' + Math.ceil(Math.sqrt(streams.length)) + ',minmax(0,1fr))'
+    'repeat(' + (focused == null ? Math.ceil(Math.sqrt(streams.length)) : 1) + ',minmax(0,1fr))'
   for (const u of streams) {
     if ($('screen' + u.id)) continue
     const cell = document.createElement('div'),
       view = document.createElement(u === me() ? 'video' : 'canvas')
     view.id = 'screen' + u.id
     cell.dataset.user = u.id
+    view.onclick = () => {
+      if (!document.fullscreenElement) {
+        focused = u.id
+        detail()
+      }
+    }
+    const back = document.createElement('button')
+    back.className = 'backGrid'
+    back.textContent = '← All streams'
+    back.onclick = () => {
+      focused = null
+      detail()
+    }
+    cell.append(back)
     if (u === me()) {
       view.muted = true
       view.autoplay = true
@@ -345,7 +428,7 @@ function stage(box) {
       const leave = document.createElement('button')
       leave.className = 'leaveStream'
       leave.textContent = 'Leave stream'
-      leave.onclick = () => watchStream(null)
+      leave.onclick = () => watchStream(u.id)
       cell.append(leave)
       cell.oncontextmenu = (e) => {
         e.preventDefault()
@@ -395,7 +478,9 @@ function stage(box) {
       ' · Double-click for fullscreen' +
       (u === me() ? '' : ' · Right-click for stream volume')
     const count = view.parentElement.querySelector('.voiceCount')
-    count.querySelector('b').textContent = members.length
+    view.parentElement.hidden = focused != null && focused !== u.id
+    view.parentElement.querySelector('.backGrid').hidden = focused == null
+    count.querySelector('b').textContent = u.name + ' · ' + (u.viewers ?? '–') + ' watching'
     count.title = members.length + ' in voice · ' + room(me().room).name
     count.setAttribute('aria-label', count.title)
   }

@@ -13,11 +13,18 @@ module.exports = function history(dir) {
     CREATE INDEX IF NOT EXISTS messages_from ON messages(sender,recipient,id);
     CREATE INDEX IF NOT EXISTS messages_to ON messages(recipient,sender,id);
   `)
+  if (
+    !db
+      .prepare('PRAGMA table_info(messages)')
+      .all()
+      .some((c) => c.name === 'photo')
+  )
+    db.exec('ALTER TABLE messages ADD COLUMN photo TEXT')
   const insert = db.prepare(
-    'INSERT INTO messages(topic,sender,recipient,name,peerName,text,at) VALUES (?,?,?,?,?,?,?)',
+    'INSERT INTO messages(topic,sender,recipient,name,peerName,text,at,photo) VALUES (?,?,?,?,?,?,?,?)',
   )
   const rows = db.prepare(
-    'SELECT id AS seq, name, text, at FROM messages WHERE topic=? AND id<? ORDER BY id DESC LIMIT 81',
+    'SELECT id AS seq, name, text, photo, at FROM messages WHERE topic=? AND id<? ORDER BY id DESC LIMIT 81',
   )
   const peers = db.prepare(`SELECT uid,label,MAX(id) AS last FROM (
     SELECT recipient AS uid, peerName AS label,id FROM messages WHERE sender=? AND recipient IS NOT NULL
@@ -35,6 +42,7 @@ module.exports = function history(dir) {
           m.recipient ?? null,
           m.text,
           m.at,
+          m.photo ?? null,
         )
         m.seq = result.lastInsertRowid
         return true
@@ -48,8 +56,18 @@ module.exports = function history(dir) {
     },
     page(u, key, before = Number.MAX_SAFE_INTEGER) {
       const topic = key === u.room ? u.room : thread(u.uid, key.slice(3))
-      const list = rows.all(topic, before)
-      return { t: 'history', key, more: list.length > 80, items: list.slice(0, 80).reverse() }
+      const items = []
+      let size = 0,
+        more = false
+      for (const row of rows.iterate(topic, before)) {
+        size += row.photo?.length || 0
+        if (items.length >= 80 || size > 900000) {
+          more = true
+          break
+        }
+        items.push(row)
+      }
+      return { t: 'history', key, more, items: items.reverse() }
     },
   }
 }

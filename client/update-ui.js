@@ -7,13 +7,14 @@ function updateProgress(n) {
 }
 async function checkUpdate(manual) {
   if (installing) return
-  if (manual) updateButton.textContent = 'Checking…'
-  const result = await bridge.updates()
+  if (manual && !available) updateButton.textContent = 'Checking…'
+  const result = manual && available ? { version: available } : await bridge.updates()
   if (result.busy) return
   if (result.version) {
     available = result.version
-    updateButton.className = 'primary'
-    updateButton.textContent = 'Update · ' + available
+    updateButton.className = 'ready'
+    updateButton.textContent = 'Update'
+    updateButton.title = 'Install v' + available
     if (!manual) return
     installing = true
     try {
@@ -21,11 +22,13 @@ async function checkUpdate(manual) {
       if (error) notice(error)
     } finally {
       installing = false
-      updateButton.textContent = 'Update · ' + available
+      updateButton.textContent = 'Update'
     }
     return
   }
+  available = null
   updateButton.textContent = versionText
+  updateButton.title = 'Check for updates'
   updateButton.className = ''
   if (manual)
     notice(

@@ -14,13 +14,13 @@ TS Connect is a self-hosted voice chat and screen sharing app for Windows. Run a
 
 | OS | App | Download | Downloads | VirusTotal |
 | :-- | :-- | :-- | :--: | :--: |
-| Windows | Client | [![Portable x64 ZIP](https://img.shields.io/badge/Portable-x64%20ZIP-5865F2?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.4/TS-Connect-Client-0.2.4-Windows-x64.zip) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.4/TS-Connect-Client-0.2.4-Windows-x64.zip?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/00c28c760dd13cc2216bc0c3b09a744baec15b6cb84be245ae0d5e5f6830b1a8) |
-| Windows | Server | [![Standalone x64 EXE](https://img.shields.io/badge/Standalone-x64%20EXE-1679AF?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.4/TS-Connect-Server-0.2.4.exe) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.4/TS-Connect-Server-0.2.4.exe?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/c7c22ff2b251cd62a3d16f421b4875c0e770f5856de3cb22366ef42ed139a1a0) |
-| Linux | Server | [![Docker tar.gz](https://img.shields.io/badge/Docker-tar.gz-16856B?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.4/TS-Connect-Server-0.2.4-Linux.tar.gz) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.4/TS-Connect-Server-0.2.4-Linux.tar.gz?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/fe6b2c7cc240be0d4a8233357777cf647c4af744a642c55f837a9355c26cc1c4) |
+| Windows | Client | [![Portable x64 ZIP](https://img.shields.io/badge/Portable-x64%20ZIP-5865F2?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.5/TS-Connect-Client-0.2.5-Windows-x64.zip) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.5/TS-Connect-Client-0.2.5-Windows-x64.zip?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/b15308a0efe25dfadda7b655fb0bc6dced075e05aee6461bf3687d5fed323767) |
+| Windows | Server | [![Standalone x64 EXE](https://img.shields.io/badge/Standalone-x64%20EXE-1679AF?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.5/TS-Connect-Server-0.2.5.exe) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.5/TS-Connect-Server-0.2.5.exe?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/4e2d6beadf951aa106bf159769491cbbcefb0015781fb77bda62a4f607755faa) |
+| Linux | Server | [![Docker tar.gz](https://img.shields.io/badge/Docker-tar.gz-16856B?style=flat-square)](https://github.com/Edmond-Jh/TS-Connect/releases/download/v0.2.5/TS-Connect-Server-0.2.5-Linux.tar.gz) | ![Downloads](https://img.shields.io/github/downloads/Edmond-Jh/TS-Connect/v0.2.5/TS-Connect-Server-0.2.5-Linux.tar.gz?color=62a115&style=flat-square&label=) | [![Check SHA-256](https://img.shields.io/badge/Check-hash-526077?style=flat-square)](https://www.virustotal.com/gui/file/6a679fe493f37ec0712a7fa257b878d9ad8899c1fd007fe33bbcf79c942724ba) |
 
 VirusTotal links look up existing reports by SHA-256. A report may be unavailable for a new file.
 
-[Release notes and checksums](https://github.com/Edmond-Jh/TS-Connect/releases/tag/v0.2.4) · [All releases](https://github.com/Edmond-Jh/TS-Connect/releases)
+[Release notes and checksums](https://github.com/Edmond-Jh/TS-Connect/releases/tag/v0.2.5) · [All releases](https://github.com/Edmond-Jh/TS-Connect/releases)
 
 ## Try it locally
 
@@ -46,24 +46,24 @@ Choose a nickname and avatar, then connect to `127.0.0.1`. Compare the SHA-256 f
 
 ## Windows updates
 
-Install 0.2.4 manually once. Extract the complete ZIP to a dedicated writable folder and keep the original executable name. The Windows client checks this repository's latest stable release on startup and every six hours. Click **Updates** for a manual check. Confirm the download to install and restart. The client checks the ZIP against GitHub's SHA-256 digest and keeps the previous application folder alongside the new one. The server is updated separately.
+Clients running 0.2.4 can use **Updates**. For a first installation, download the ZIP. Extract the complete ZIP to a dedicated writable folder and keep the original executable name. The Windows client checks this repository's latest stable release on startup and every six hours. Click the version number for a manual check. A green **Update** button appears when a newer version is available. Confirm the download to install and restart. The client checks the ZIP against GitHub's SHA-256 digest and keeps the previous application folder alongside the new one. The server is updated separately.
 
 ## Connection recovery and alerts
 
 - After a network interruption, TS Connect retries automatically with increasing delays up to about 15 seconds. Select Cancel to stop. Disconnect stays offline.
-- Reconnect returns you to the last channel if it still exists. Drafts and deafen status survive the interruption. The mic stays muted and sharing stays off.
+- Reconnect returns you to the last channel if it still exists. Drafts and deafen status survive the interruption. Reconnect preserves your mute setting and stops screen sharing. Open mic starts transmitting on a fresh connection. Deafen blocks incoming audio and the microphone, then restores your earlier mute choice when turned off.
 - The server tolerates missed heartbeats and short stream traffic spikes. Update both ends for the full improvements.
 - New channel and private messages play a short chime even while deafened. Loading history stays quiet.
 
 ## Using the client
 
 - Double-click a channel to join it. Right-click a channel to manage its subchannels.
-- Update both clients and server to 0.2.4 for opt-in streaming. Older clients cannot subscribe on this server. Select **Join Stream** next to a live member. You can watch one person at a time alongside your own preview. **Leave stream** stops both video and stream audio. Voice stays connected.
+- Update both clients and server to 0.2.5 for opt-in streaming. Older clients cannot subscribe on this server. Select **Join Stream** next to a live member. Join multiple streams to tile them alongside your own preview. Click a tile to focus it, then use **All streams** to return. **Leave stream** stops both video and stream audio. Voice stays connected.
 - Auto bitrate adjusts to upload congestion. Try 480p15 at 0.8 Mbps for slow connections. Right-click a stream for rendered frames per second, received bitrate, server ping and volume.
 - In **Settings → Audio**, choose **Enhanced** for local RNNoise processing and an 85 Hz high-pass filter. Move the gate left if quiet speech gets clipped. The far left turns the gate off. Standard mode uses the platform's noise suppression.
 - **Keybinds** supports the numeric keypad operators and punctuation. Num + and Shift + = are distinct.
-- Choose **Share Screen** to stream a window or display. The full image fits inside the stream panel. The top-right counter shows voice channel members. Use the bottom-right button or double-click for fullscreen. Press Esc to return.
-- Double-click a user to open a private chat. Right-click for pokes, local mute and volume controls.
+- Choose **Share Screen** to stream a window or display. The full image fits inside the stream panel. The top-right counter shows viewers of that stream, excluding its host. Use the bottom-right button or double-click for fullscreen. Press Esc to return.
+- Double-click a user to open a private chat. Use **Photo** to send a JPG, PNG or WebP up to 12 MB. Photos are compressed to JPEG and saved with the conversation. The server operator can access stored messages and photos. Right-click for pokes, local mute and volume controls.
 - Right-click a stream to adjust its volume or mute it independently of the speaker.
 - Under **Share audio**, choose a media app to exclude calls from other apps. All browser tabs in the same process tree may be audible. **System except TS Connect** includes calls from other apps. Process audio requires Windows build 20348 or newer. Unsupported systems can share silently.
 - The channel and private tabs restore saved messages. Select **Load older messages** for earlier pages. Incoming private messages can show a Windows notification with a preview. This creates a TS Connect Start menu shortcut on first use. Disable notifications under **Settings → Profile**.

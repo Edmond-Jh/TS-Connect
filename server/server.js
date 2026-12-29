@@ -36,28 +36,63 @@ const role = (u) => db.roles.find((r) => r.id === db.grants[u.uid]) || db.roles[
 const send = (s, m) => {
   if (s.readyState === 1) s.send(JSON.stringify(m))
 }
+// Accept bounded baseline JPEGs produced by the client's canvas encoder.
+function validPhoto(data) {
+  if (
+    typeof data !== 'string' ||
+    data.length > 300000 ||
+    !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(data)
+  )
+    return false
+  const b = Buffer.from(data.slice(23), 'base64')
+  if (b.length < 32 || b.readUInt16BE(0) !== 0xffd8 || b.readUInt16BE(b.length - 2) !== 0xffd9)
+    return false
+  let frame = false
+  for (let i = 2; i + 4 < b.length;) {
+    if (b[i] !== 255) return false
+    const type = b[i + 1],
+      length = b.readUInt16BE(i + 2)
+    if (length < 2 || i + 2 + length > b.length) return false
+    if (type === 0xda) return frame && length >= 8
+    if (type === 0xc0) {
+      if (frame || length !== 17) return false
+      const w = b.readUInt16BE(i + 7),
+        h = b.readUInt16BE(i + 5)
+      if (!w || !h || Math.max(w, h) > 1600) return false
+      frame = true
+    } else if (![0xe0, 0xe2, 0xdb, 0xc4, 0xdd].includes(type)) return false
+    i += length + 2
+  }
+  return false
+}
 function clearViewers(id) {
-  for (const p of clients.values()) if (p.watching === id) p.watching = null
+  for (const p of clients.values()) if (p.watching.delete(id)) p.waitForKey.delete(id)
 }
 function audience() {
   const audiences = new Map()
   for (const s of clients.values())
-    if (s.watching != null) audiences.set(s.watching, (audiences.get(s.watching) || 0) + 1)
+    for (const id of s.watching) audiences.set(id, (audiences.get(id) || 0) + 1)
   for (const s of clients.values()) {
-    if (s.optIn && s.user.live && s.viewers !== (audiences.get(s.user.id) || 0)) {
+    if (s.user.live && s.viewers !== (audiences.get(s.user.id) || 0)) {
       s.viewers = audiences.get(s.user.id) || 0
-      send(s, { t: 'viewers', count: s.viewers })
+      if (s.optIn) send(s, { t: 'viewers', count: s.viewers })
     }
   }
 }
 function state() {
   audience()
-  const users = Array.from(clients.values(), (s) => ({ ...s.user, role: role(s.user).id }))
+  const users = Array.from(clients.values(), (s) => ({
+    ...s.user,
+    viewers: s.viewers || 0,
+    role: role(s.user).id,
+  }))
   for (const s of clients.values()) {
     send(s, {
       t: 'state',
       protocol: 2,
       history: true,
+      multi: true,
+      photos: true,
       subscriptions: true,
       name,
       rooms: db.rooms,
@@ -73,6 +108,7 @@ function connect(s) {
   const alive = () => {
     s.lastSeen = Date.now()
   }
+  s.watching = new Set()
   alive()
   s.on('pong', alive)
   const nonce = 'TSConnect/v1/' + crypto.randomBytes(32).toString('hex')
@@ -99,23 +135,23 @@ function connect(s) {
     if (
       (bytes += buf.length) > 8000000 ||
       (!binary && ++count > 40) ||
-      (!binary && buf.length > 24576)
+      (!binary && buf.length > 305000)
     )
       return s.terminate()
     const u = s.user
     if (binary) {
       if (bytes > 4000000) return
       if (!u || buf.length < 6 || ![1, 2, 3, 4].includes(buf[0])) return
-      if (buf[0] === 1 ? u.muted : !u.live || !role(u).share) return
+      if (buf[0] === 1 ? u.muted || u.deafened : !u.live || !role(u).share) return
       buf.writeUInt32BE(u.id, 1)
       for (const p of clients.values()) {
         if (p === s || p.user.room !== u.room || p.readyState !== 1) continue
         if (buf[0] === 1) {
-          if (p.bufferedAmount < 512000) p.send(buf)
+          if (!p.user.deafened && p.bufferedAmount < 512000) p.send(buf)
           continue
         }
         // Never queue an entire stream behind a slow listener's voice traffic.
-        if (p.watching !== u.id) continue
+        if (!p.watching.has(u.id) || (p.user.deafened && buf[0] === 4)) continue
         if (p.bufferedAmount > 128000) {
           p.waitForKey.add(u.id)
           continue
@@ -132,6 +168,7 @@ function connect(s) {
       return s.terminate()
     }
     if (!m || typeof m.t !== 'string') return
+    if (buf.length > 24576 && !(u && m.t === 'dm' && m.photo)) return
     const label = typeof m.name === 'string' ? m.name.trim().slice(0, 40) : ''
     if (!u) {
       try {
@@ -226,14 +263,22 @@ function connect(s) {
         }
         const text =
           typeof m.text === 'string' ? m.text.trim().slice(0, m.t === 'poke' ? 180 : 1500) : ''
-        if (!text && m.t === 'dm') return
+        const photo = m.t === 'dm' && m.photo
+        if (photo) {
+          if (Date.now() < (s.nextPhoto || 0))
+            return fail('Wait a second before sending another photo.')
+          if (!validPhoto(photo)) return fail('Invalid photo')
+          s.nextPhoto = Date.now() + 1000
+        }
+        if (!photo && !text && m.t === 'dm') return
         const event = {
           t: m.t,
           from: u.uid,
           to: peer.user.uid,
           name: u.name,
           recipient: peer.user.name,
-          text,
+          text: photo ? 'Photo' : text,
+          ...(photo ? { photo } : {}),
         }
         if (m.t === 'dm' && !history.store(event))
           return fail('Could not save your message. Check server storage.')
@@ -260,22 +305,34 @@ function connect(s) {
       case 'deafen':
         if (typeof m.value !== 'boolean' || u.deafened === m.value) return
         u.deafened = m.value
+        if (m.value) {
+          s.wasMuted = u.muted
+          u.muted = true
+        } else u.muted = s.wasMuted
         break
       case 'mute':
-        u.muted = !!m.value
+        if (u.deafened) s.wasMuted = !!m.value
+        else u.muted = !!m.value
         break
       case 'watch': {
         if (!s.optIn) return
-        s.watching = null
-        s.waitForKey.clear()
-        if (m.id === null) return audience()
+        if (!m.multi || m.id === null) {
+          s.watching.clear()
+          s.waitForKey.clear()
+          if (m.id === null) return state()
+        }
+        if (m.leave) {
+          s.waitForKey.delete(m.id)
+          if (s.watching.delete(m.id)) state()
+          return
+        }
         const remote = clients.get(m.id)
         if (!remote || remote === s || !remote.user.live || remote.user.room !== u.room) {
           audience()
           return fail('Stream ended')
         }
-        s.watching = m.id
-        audience()
+        s.watching.add(m.id)
+        state()
         s.waitForKey.add(m.id)
         if ((remote.nextKey || 0) < Date.now()) {
           remote.nextKey = Date.now() + 700
@@ -292,8 +349,9 @@ function connect(s) {
       case 'join':
         if (!room(m.id)) return fail('Unknown channel')
         clearViewers(u.id)
-        s.watching = null
+        s.watching.clear()
         s.waitForKey.clear()
+        if (u.deafened) s.wasMuted = true
         u.room = m.id
         u.live = false
         u.muted = true
@@ -401,7 +459,7 @@ async function start(destination) {
     console.log(name, 'TCP', server.address().port, 'SHA256', fingerprint)
     console.log('Server data:', dir)
     console.log(
-      'TS Connect Server 0.2.4 | Listening on',
+      'TS Connect Server 0.2.5 | Listening on',
       bind,
       '| Max users:',
       process.env.MAX_USERS || 50,

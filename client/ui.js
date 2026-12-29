@@ -103,6 +103,9 @@ function login(addr = localStorage.last || '') {
     }
     media.reset()
     media.resume()
+    hardMute = deaf = false
+    media.deafen(false)
+    refreshEars()
     state = null
     connecting = true
     resetChats()
@@ -297,7 +300,9 @@ function tree() {
           '<span class="space"></span>' +
           (u.live ? '<b class="badge">LIVE</b>' : '') +
           (volumeOf(u.uid).muted ? '<small class="localMuted">MUTED</small>' : '') +
-          (u.muted ? icon('mic-off') : '') +
+          (u.muted || u.deafened || (u === me() && deaf)
+            ? '<span class="micMuted">' + icon('mic-off') + '</span>'
+            : '') +
           ((u === me() ? deaf : u.deafened)
             ? '<span class="deafened" title="Deafened" aria-label="Deafened">' +
               icon('headphones-off') +
@@ -306,10 +311,10 @@ function tree() {
         if (u.live && u !== me() && u.room === me().room) {
           const toggle = document.createElement('button')
           toggle.className = 'joinStream'
-          toggle.textContent = watching === u.id ? 'Leave' : 'Join Stream'
+          toggle.textContent = watching.has(u.id) ? 'Leave' : 'Join Stream'
           toggle.onclick = (e) => {
             e.stopPropagation()
-            watchStream(watching === u.id ? null : u.id)
+            watchStream(u.id)
           }
           toggle.ondblclick = (e) => e.stopPropagation()
           b.querySelector('.badge').replaceWith(toggle)
@@ -522,6 +527,7 @@ bridge.on((kind, m) => {
   }
   if (kind === 'retry') {
     if (state) {
+      if (!deaf && prefs.mode === 'open') hardMute = !requestOn
       retrying = { room: room(me().room).name }
       drafts.set(tab, $('message').value)
       const pending = new Map(drafts)
@@ -621,14 +627,15 @@ bridge.on((kind, m) => {
     }
     if (!prev || prev.room !== me().room) {
       if (prev) pages.delete(prev.room)
-      requestOn = false
+      if (prev && !deaf && prefs.mode === 'open') hardMute = !requestOn
       pttDown = false
+      switchMic(!deaf && !hardMute && prefs.mode === 'open')
       selected = me().room
       selectChat(me().room, false)
       log('server', 'Joined ' + room(tab).name)
       if (!state.history) log(tab, 'Joined ' + room(tab).name)
     }
-    if (resumed) notice('Reconnected · ' + room(me().room).name + ' · Microphone muted')
+    if (resumed) notice('Reconnected · ' + room(me().room).name)
     if (prev?.live && !me().live) media.stopScreen()
     render()
   }
@@ -658,12 +665,19 @@ $('favorites').onclick = bookmarks
 $('role').onclick = $('permissions').onclick = permissions
 $('add').onclick = () => create()
 $('ears').onclick = () => {
+  if (!deaf && prefs.mode === 'open') hardMute = !requestOn
   deaf = !deaf
+  pttDown = false
   media.deafen(deaf)
   send({ t: 'deafen', value: deaf })
+  switchMic(!deaf && !hardMute && prefs.mode === 'open')
+  refreshMic()
+  tree()
+  refreshEars()
+}
+function refreshEars() {
   $('ears').innerHTML = icon(deaf ? 'headphones-off' : 'headphones')
   $('ears').setAttribute('aria-pressed', String(deaf))
-  tree()
   $('ears').className = deaf ? 'danger' : ''
   $('ears').title = deaf ? 'Undeafen' : 'Deafen'
 }

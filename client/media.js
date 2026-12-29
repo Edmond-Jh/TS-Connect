@@ -219,8 +219,7 @@ const media = (() => {
     function error(e) {
       if (active.get(kind) !== task) return
       if (kind === 1) {
-        stopMic()
-        send({ t: 'mute', value: true })
+        switchMic(false)
       } else {
         stopScreen()
         send({ t: 'live', value: false })
@@ -324,8 +323,7 @@ const media = (() => {
     micStream = stream
     const track = stream.getAudioTracks()[0]
     track.onended = () => {
-      stopMic()
-      send({ t: 'mute', value: true })
+      switchMic(false)
     }
     pump(track, 1, filter)
     send({ t: 'mute', value: false })
@@ -417,21 +415,24 @@ const media = (() => {
       f.close()
     }
   }
-  let frames = 0,
-    bytesReceived = 0,
-    sampledAt = performance.now()
+  const stats = new Map()
+  let sampledAt = performance.now()
   setInterval(() => {
     const now = performance.now(),
       seconds = (now - sampledAt) / 1000
     const label = document.querySelector('.streamMixer .stats')
-    if (label)
+    if (label) {
+      const { frames, bytesReceived } = stats.get(
+        Number(label.closest('[data-user]').dataset.user),
+      ) || { frames: 0, bytesReceived: 0 }
       label.textContent =
         Math.round(frames / seconds) +
         ' fps · ' +
         ((bytesReceived * 8) / seconds / 1000000).toFixed(2) +
         ' Mbps · ' +
         $('ping').textContent
-    frames = bytesReceived = 0
+    }
+    stats.clear()
     sampledAt = now
   }, 1000)
   function receive(packet) {
@@ -439,8 +440,11 @@ const media = (() => {
     const kind = packet[0],
       id = new DataView(packet.buffer, packet.byteOffset).getUint32(1)
     const user = state?.users.find((u) => u.id === id && u.room === me()?.room)
-    if (!user || (kind !== 1 && (watching !== id || !user.live))) return
-    if (kind !== 1) bytesReceived += packet.byteLength
+    if (!user || (kind !== 1 && (!watching.has(id) || !user.live))) return
+    if (kind !== 1) {
+      if (!stats.has(id)) stats.set(id, { frames: 0, bytesReceived: 0 })
+      stats.get(id).bytesReceived += packet.byteLength
+    }
     const visual = kind === 2 || kind === 3,
       k = id + '-' + (visual ? 2 : kind)
     if (visual && (!$('screen' + id) || !user.live)) return
@@ -467,7 +471,7 @@ const media = (() => {
                 c.height = f.displayHeight
               }
               c.getContext('2d').drawImage(f, 0, 0)
-              frames++
+              if (stats.has(id)) stats.get(id).frames++
             } else {
               const b = ctx.createBuffer(f.numberOfChannels, f.numberOfFrames, f.sampleRate)
               for (let i = 0; i < f.numberOfChannels; i++)

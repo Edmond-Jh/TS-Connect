@@ -77,6 +77,7 @@ function wireRange(k, fn = () => {}) {
   }
 }
 function switchMic(on) {
+  if (deaf && on) return
   requestOn = on
   if (!on) {
     media.stopMic()
@@ -91,18 +92,26 @@ function switchMic(on) {
 }
 function refreshMic() {
   const ptt = prefs.mode === 'ptt'
-  $('mic').innerHTML = ptt
-    ? btn(
-        hardMute ? 'mic-off' : 'mic',
-        hardMute ? 'Enable PTT' : pttDown ? 'Talking' : 'PTT · ' + pretty(prefs.ptt),
-      )
-    : state && !me().muted
-      ? btn('mic', 'Mute')
-      : btn('mic-off', 'Unmute')
+  $('mic').innerHTML = deaf
+    ? btn('mic-off', 'Deafened')
+    : ptt
+      ? btn(
+          hardMute ? 'mic-off' : 'mic',
+          hardMute ? 'Enable PTT' : pttDown ? 'Talking' : 'PTT · ' + pretty(prefs.ptt),
+        )
+      : state && !me().muted
+        ? btn('mic', 'Mute')
+        : btn('mic-off', 'Unmute')
   $('mic').title = ptt ? 'Toggle push-to-talk availability' : 'Toggle microphone'
-  $('mic').className = ptt && pttDown && !hardMute ? 'primary' : ''
+  $('mic').className =
+    state && (deaf || (ptt ? hardMute : me().muted))
+      ? 'danger'
+      : ptt && pttDown && !hardMute
+        ? 'primary'
+        : ''
 }
 function toggleMic() {
+  if (deaf) return notice('Undeafen to use your microphone.')
   if (!state) return
   if (prefs.mode === 'ptt') {
     hardMute = !hardMute
@@ -127,7 +136,7 @@ function shortcut({ action, down }) {
     (document.hasFocus() && document.activeElement?.matches('input,select,textarea'))
   )
     return
-  if (action === 'ptt' && prefs.mode === 'ptt' && !hardMute) {
+  if (action === 'ptt' && prefs.mode === 'ptt' && !hardMute && !deaf) {
     pttDown = true
     switchMic(true)
     refreshMic()
@@ -229,7 +238,7 @@ function setup(first = false, section = 'Profile') {
     '<div class="checks">' +
     check('Echo cancellation', 'echo', prefs.echo) +
     check('Automatic gain', 'agc', prefs.agc) +
-    '</div><p class="hint">Open mic starts muted when joining. Hold the assigned key to talk in PTT mode.</p>'
+    '</div><p class="hint">Open mic turns on when you connect. Hold the assigned key to talk in PTT mode.</p>'
   const keyPage =
     record('mute') +
     record('deafen') +

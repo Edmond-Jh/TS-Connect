@@ -133,14 +133,15 @@ function connect(opts, expectedFingerprint, session = { token: crypto.randomUUID
     if (binary) {
       if (buf.length < 6) return
       if (buf[0] !== 1) {
-        if (buf.readUInt32BE(1) !== s.watching) return
+        const id = buf.readUInt32BE(1)
+        if (!s.watching?.has(id)) return
         if (buf[0] !== 4) {
           if ((s.inFlight || 0) >= 5) {
-            s.skipDelta = true
+            s.skipped.add(id)
             return
           }
-          if (buf[0] === 3) s.skipDelta = false
-          if (s.skipDelta) return
+          if (buf[0] === 3) s.skipped.delete(id)
+          if (s.skipped.has(id)) return
           s.inFlight = (s.inFlight || 0) + 1
         }
       }
@@ -186,6 +187,12 @@ function connect(opts, expectedFingerprint, session = { token: crypto.randomUUID
       if (m.t === 'state') {
         const self = m.users?.find((u) => u.id === m.me)
         if (self) {
+          for (const id of s.watching || []) {
+            if (!m.users.some((u) => u.id === id && u.room === self.room && u.live)) {
+              s.watching.delete(id)
+              s.skipped.delete(id)
+            }
+          }
           if (
             !authenticated &&
             session.room &&
@@ -360,7 +367,14 @@ app.whenReady().then(() => {
   ipcMain.on('send', (_, v) => {
     if (ws?.readyState !== 1) return
     if (!(v instanceof Uint8Array)) {
-      if (v.t === 'watch') ws.watching = v.id
+      if (v.t === 'watch') {
+        ws.watching ??= new Set()
+        ws.skipped ??= new Set()
+        if (!v.multi) ws.watching.clear()
+        if (v.leave) ws.watching.delete(v.id)
+        else if (v.id != null) ws.watching.add(v.id)
+        ws.skipped.delete(v.id)
+      }
       return ws.send(JSON.stringify(v))
     }
     if (v[0] === 1) {
