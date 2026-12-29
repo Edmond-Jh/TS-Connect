@@ -69,12 +69,18 @@ function fail(error) {
       : error.message
   console.error('TS Connect Server - Error: ' + reason)
   console.error('Folder: ' + base)
-  if (!process.stdin.isTTY) process.exit(1)
+  if (process.argv.includes('--server-updated') || !process.stdin.isTTY) process.exit(1)
   console.error('Press Enter to exit.')
   process.stdin.once('data', () => process.exit(1))
 }
 
-if (isSea() && process.argv.includes('--licenses')) {
+const updater = require('./windows-update')
+if (isSea() && process.argv.includes('--stage-server')) {
+  updater.replace().catch((e) => {
+    console.error(e.message)
+    process.exit(1)
+  })
+} else if (isSea() && process.argv.includes('--licenses')) {
   console.log(getAsset('licenses', 'utf8'))
 } else {
   process.once('uncaughtException', fail)
@@ -88,6 +94,7 @@ if (isSea() && process.argv.includes('--licenses')) {
         port: 11000,
         password: '',
         maxUsers: 50,
+        autoUpdate: true,
       }
       if (staging) {
         fs.writeFileSync(config, JSON.stringify(defaults, null, 2), { flag: 'wx' })
@@ -116,7 +123,20 @@ if (isSea() && process.argv.includes('--licenses')) {
         SERVER_PASSWORD: cfg.password,
         DATA_DIR: path.join(profile, 'data'),
       })
-      return require('./server.js')(staging ? base : undefined)
+      return require('./server.js')(staging ? base : undefined, (wss, server) => {
+        if (process.argv.includes('--server-updated')) process.send?.('listening')
+        if (
+          isSea() &&
+          cfg.autoUpdate !== false &&
+          !process.argv.includes('--local') &&
+          !process.argv.includes('--no-update')
+        ) {
+          updater.schedule(() => {
+            server.close()
+            for (const socket of wss.clients) socket.close(1012, 'Server updating')
+          })
+        }
+      })
     })
     .catch(fail)
 }

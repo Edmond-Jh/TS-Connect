@@ -37,13 +37,13 @@ static class Update {
     static void Move(string from,string to) {
         for(int i=0;;i++) {
             try { Directory.Move(from,to); return; }
-            catch(IOException) { if(i>=30)throw; }
-            catch(UnauthorizedAccessException) { if(i>=30)throw; }
+            catch(IOException) { if(i>=80)throw; }
+            catch(UnauthorizedAccessException) { if(i>=80)throw; }
             Thread.Sleep(300);
         }
     }
-    static Process Launch(string dir) {
-        return Process.Start(new ProcessStartInfo(Path.Combine(dir,Name)) { WorkingDirectory=dir, UseShellExecute=false });
+    static Process Launch(string dir,string token) {
+        return Process.Start(new ProcessStartInfo(Path.Combine(dir,Name)) { WorkingDirectory=dir, UseShellExecute=false, WindowStyle=ProcessWindowStyle.Normal, Arguments="--updated="+token });
     }
     static int Main(string[] args) {
         bool ready=false;
@@ -53,7 +53,8 @@ static class Update {
                 Validate(args[1],args[2]);
                 return 0;
             }
-            if(args.Length!=4)return 2;
+            if(args.Length!=5 || !System.Text.RegularExpressions.Regex.IsMatch(args[4],"^[0-9a-f]{32}$"))return 2;
+            var token=args[4];
             var parent=Process.GetProcessById(int.Parse(args[0]));
             var target=Path.GetFullPath(args[1]);
             if(!String.Equals(parent.MainModule.FileName,Path.Combine(target,Name),StringComparison.OrdinalIgnoreCase)
@@ -64,18 +65,32 @@ static class Update {
             var backup=target+".previous-"+DateTime.Now.ToString("yyyyMMdd-HHmmss");
             Console.WriteLine("READY");
             ready=true;
-            if(!parent.WaitForExit(60000))return 3;
+            if(!parent.WaitForExit(60000))throw new IOException("Please close TS Connect and retry.");
+            var marker=Path.Combine(target,".ready-"+token);
             try {
                 Move(target,backup);
                 Move(extracted,target);
-                var next=Launch(target);
-                if(next.WaitForExit(5000) && next.ExitCode!=0)throw new IOException("Client startup failed.");
+                var next=Launch(target,token);
+                for(int n=0;n<300;n++){
+                    if(File.Exists(marker)){
+                        try{File.Delete(marker);}catch{}
+                        return 0;
+                    }
+                    if(next.WaitForExit(100))throw new IOException("Client closed during startup.");
+                }
+                if(next.MainWindowHandle==IntPtr.Zero){
+                    if(!next.HasExited){
+                        MessageBox.Show("TS Connect is still starting. If it does not open, close it and run TS Connect.exe again.");
+                        return 1;
+                    }
+                    throw new IOException("Client did not open.");
+                }
             } catch {
                 if(Directory.Exists(backup)){
                     if(Directory.Exists(target))Move(target,extracted);
                     Move(backup,target);
                 }
-                Launch(target);
+                Launch(target,token);
                 throw;
             }
             return 0;

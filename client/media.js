@@ -77,6 +77,10 @@ const media = (() => {
         [494, 0],
         [740, 0.09],
       ],
+      leave: [
+        [622, 0],
+        [415, 0.11],
+      ],
       share: [
         [392, 0],
         [587, 0.065],
@@ -95,7 +99,11 @@ const media = (() => {
         at = ctx.currentTime + delay
       tone.connect(v)
       v.connect(master)
-      tone.frequency.value = hz
+      tone.type = type === 'share' ? 'triangle' : 'sine'
+      if (type === 'leave') {
+        tone.frequency.setValueAtTime(hz, at)
+        tone.frequency.exponentialRampToValueAtTime(hz * 0.83, at + 0.2)
+      } else tone.frequency.value = hz
       v.gain.setValueAtTime(0, at)
       v.gain.linearRampToValueAtTime(0.105, at + 0.008)
       v.gain.exponentialRampToValueAtTime(0.0001, at + 0.34)

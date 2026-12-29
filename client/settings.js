@@ -1,3 +1,25 @@
+const profileKeys = ['preferences', 'last', 'books', 'mix', 'nick', 'device', 'fit']
+const restored = bridge.readProfile()
+for (const key of profileKeys) {
+  if (['preferences', 'books', 'mix'].includes(key)) {
+    try {
+      if (localStorage[key]) JSON.parse(localStorage[key])
+    } catch {
+      localStorage.removeItem(key)
+    }
+  }
+  if (localStorage[key] === undefined && typeof restored[key] === 'string')
+    localStorage[key] = restored[key]
+}
+function backupProfile() {
+  if (!localStorage.preferences) return false
+  const snapshot = Object.fromEntries(
+    profileKeys.filter((k) => localStorage[k] !== undefined).map((k) => [k, localStorage[k]]),
+  )
+  if (bridge.backup(snapshot)) return true
+  notice('Could not back up settings. Check your Windows profile folder.')
+  return false
+}
 const prefs = {
   name: localStorage.nick || '',
   image: '',
@@ -435,6 +457,7 @@ function setup(first = false, section = 'Profile') {
     const profileChanged = next.name !== prefs.name || next.image !== prefs.image
     Object.assign(prefs, next)
     localStorage.preferences = JSON.stringify(prefs)
+    backupProfile()
     dialog.close()
     if (profileChanged) publish()
     if (state) {

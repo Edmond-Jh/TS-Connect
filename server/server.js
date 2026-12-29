@@ -277,7 +277,7 @@ function connect(s) {
           to: peer.user.uid,
           name: u.name,
           recipient: peer.user.name,
-          text: photo ? 'Photo' : text,
+          text: text || 'Photo',
           ...(photo ? { photo } : {}),
         }
         if (m.t === 'dm' && !history.store(event))
@@ -410,7 +410,7 @@ function connect(s) {
     state()
   })
 }
-async function start(destination) {
+async function start(destination, onReady) {
   if (fs.existsSync(file) && !fs.existsSync(dir + '/tls.json'))
     throw Error('Missing data/tls.json. Restore the original server certificate.')
   const fresh = !fs.existsSync(file)
@@ -459,7 +459,7 @@ async function start(destination) {
     console.log(name, 'TCP', server.address().port, 'SHA256', fingerprint)
     console.log('Server data:', dir)
     console.log(
-      'TS Connect Server 0.2.5 | Listening on',
+      'TS Connect Server 0.2.6 | Listening on',
       bind,
       '| Max users:',
       process.env.MAX_USERS || 50,
@@ -476,6 +476,7 @@ async function start(destination) {
       console.log('No join password. Set a password before allowing public connections.')
     if (db.key) console.log('Owner key:', db.key)
     console.log('Keep the owner key private. Press Ctrl+C to stop.')
+    onReady?.(wss, server)
   })
 }
 module.exports = start

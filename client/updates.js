@@ -58,7 +58,27 @@ async function download(update, dir, progress) {
   if (bytes !== update.size || 'sha256:' + hash.digest('hex') !== update.digest)
     throw Error('Package verification failed')
 }
-function register(ipc, win, emit) {
+async function prepare(update, folder) {
+  const cache = path.join(folder, 'updates')
+  await fs.promises.mkdir(cache, { recursive: true })
+  const file = path.join(cache, update.digest.slice(7) + '.zip')
+  try {
+    if ((await fs.promises.stat(file)).size === update.size) {
+      const hash = crypto.createHash('sha256')
+      for await (const chunk of fs.createReadStream(file)) hash.update(chunk)
+      if ('sha256:' + hash.digest('hex') === update.digest) return file
+    }
+  } catch {}
+  const tmp = await fs.promises.mkdtemp(path.join(cache, 'fetch-'))
+  try {
+    await download(update, tmp, () => {})
+    await fs.promises.rename(path.join(tmp, 'update.zip'), file)
+    return file
+  } finally {
+    await fs.promises.rm(tmp, { recursive: true, force: true })
+  }
+}
+function register(ipc, win, beforeUpgrade) {
   const { app, dialog } = require('electron')
   let pending,
     busy = false,
@@ -73,7 +93,9 @@ function register(ipc, win, emit) {
             signal: AbortSignal.timeout(15000),
           })
           if (!res.ok) throw Error('Release unavailable')
-          pending = candidate(await res.json(), app.getVersion())
+          const update = candidate(await res.json(), app.getVersion())
+          if (update) update.file = await prepare(update, app.getPath('userData'))
+          pending = update
           return pending ? { version: pending.version, size: pending.size } : { current: true }
         } catch {
           return { error: true }
@@ -83,7 +105,7 @@ function register(ipc, win, emit) {
       })()
     return checking
   })
-  ipc.handle('install', async (_, version) => {
+  ipc.handle('install', async (_, version, flags) => {
     const update = pending
     if (!update || busy || version !== update.version) return 'Check for updates again.'
     if (!app.isPackaged || path.basename(process.execPath) !== 'TS Connect.exe')
@@ -94,7 +116,7 @@ function register(ipc, win, emit) {
       const answer = await dialog.showMessageBox(win, {
         type: 'question',
         title: 'Update TS Connect',
-        message: 'Download and install TS Connect ' + version + '?',
+        message: 'Install TS Connect ' + version + '?',
         detail:
           'The client will disconnect and restart after verification. The previous application folder stays beside the new one. Your profile is kept.',
         buttons: ['Cancel', 'Update and restart'],
@@ -105,26 +127,41 @@ function register(ipc, win, emit) {
       const dir = await fs.promises.mkdtemp(path.join(path.dirname(base), '.ts-update-'))
       const helper = path.join(dir, 'Update.exe')
       await fs.promises.copyFile(path.join(__dirname, 'Update.exe'), helper)
-      await download(update, dir, (n) => emit('update-progress', n))
+      const token = crypto.randomBytes(16).toString('hex')
+      await fs.promises.copyFile(update.file, path.join(dir, 'update.zip'))
       await new Promise((resolve, reject) => {
-        const child = spawn(helper, [String(process.pid), base, update.digest.slice(7), version], {
-          cwd: dir,
-          windowsHide: true,
-          detached: true,
-          stdio: ['ignore', 'pipe', 'ignore'],
-        })
+        const child = spawn(
+          helper,
+          [String(process.pid), base, update.digest.slice(7), version, token],
+          {
+            cwd: dir,
+            windowsHide: true,
+            detached: true,
+            stdio: ['ignore', 'pipe', 'ignore'],
+          },
+        )
         child.once('error', reject)
         child.once('exit', () => reject(Error('Staging failed')))
         let result = ''
         child.stdout.on('data', (data) => {
           result += data
           if (result.includes('READY')) {
+            try {
+              beforeUpgrade(token, flags)
+            } catch (error) {
+              child.kill()
+              reject(error)
+              return
+            }
             child.stdout.destroy()
             child.unref()
             resolve()
           }
         })
       })
+      try {
+        fs.unlinkSync(update.file)
+      } catch {}
       app.quit()
       return ''
     } catch {
@@ -134,4 +171,4 @@ function register(ipc, win, emit) {
     }
   })
 }
-module.exports = { candidate, download, register }
+module.exports = { candidate, download, prepare, register }

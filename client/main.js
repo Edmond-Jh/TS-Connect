@@ -27,6 +27,74 @@ function emit(...args) {
   if (!win.isDestroyed()) win.webContents.send('event', ...args)
 }
 let retryTimer
+function registerProfile() {
+  const profile = path.join(folder, 'settings.json')
+  const resume = path.join(folder, 'resume.bin')
+  const token = process.argv.find((a) => /^--updated=[a-f0-9]{32}$/.test(a))?.slice(10)
+  let pending
+  if (fs.existsSync(resume)) {
+    try {
+      const data = JSON.parse(safeStorage.decryptString(fs.readFileSync(resume)))
+      if (token && data.token === token && Date.now() - data.time < 300000) pending = data
+    } catch {
+      console.warn('Could not restore the previous session.')
+    } finally {
+      try {
+        fs.unlinkSync(resume)
+      } catch {}
+    }
+  }
+  ipcMain.on('profile-read', (e) => {
+    try {
+      e.returnValue = JSON.parse(fs.readFileSync(profile, 'utf8'))
+    } catch {
+      e.returnValue = {}
+    }
+  })
+  ipcMain.on('profile-save', (e, data) => {
+    try {
+      const raw = JSON.stringify(data)
+      if (raw.length > 4000000) throw Error()
+      const tmp = profile + '.' + process.pid + '.tmp'
+      fs.writeFileSync(tmp, raw, { mode: 0o600 })
+      fs.renameSync(tmp, profile)
+      e.returnValue = true
+    } catch {
+      e.returnValue = false
+    }
+  })
+  ipcMain.on('client-ready', (e, name) => {
+    if (token) {
+      win.show()
+      win.focus()
+      if (app.isPackaged) {
+        try {
+          fs.writeFileSync(path.join(path.dirname(process.execPath), '.ready-' + token), 'ready', {
+            flag: 'wx',
+          })
+        } catch {}
+      }
+    }
+    if (!pending || !name) return
+    const { opts, session: previous, muted, deaf } = pending
+    pending = null
+    emit('resuming', { address: opts.address, room: previous.room, muted, deaf })
+    connect({ ...opts, name }, undefined, previous)
+  })
+  return (token, flags) => {
+    session.defaultSession.flushStorageData()
+    if (!ws?.resume || ws.readyState !== WS.OPEN) return
+    const record = {
+      ...ws.resume,
+      token,
+      time: Date.now(),
+      muted: !!flags?.muted || (!!ws.muted && !flags?.deaf && !flags?.ptt),
+      deaf: !!flags?.deaf || !!ws.deaf,
+    }
+    fs.writeFileSync(resume, safeStorage.encryptString(JSON.stringify(record)), { mode: 0o600 })
+  }
+}
+
 function cancelConnection() {
   clearTimeout(retryTimer)
   pendingChange = null
@@ -205,6 +273,7 @@ function connect(opts, expectedFingerprint, session = { token: crypto.randomUUID
             return
           }
           authenticated = true
+          s.resume = { opts, session }
           session.room = self.room
           session.attempt = 0
         }
@@ -236,7 +305,6 @@ app.whenReady().then(() => {
     })
   }
   require('./capture')(ipcMain, emit)
-  require('./updates').register(ipcMain, win, emit)
   ipcMain.on('private-notification', (_, msg) => {
     if (
       !Notification.isSupported() ||
@@ -290,6 +358,30 @@ app.whenReady().then(() => {
     backgroundColor: '#202126',
     icon: __dirname + '/logo.png',
     webPreferences: { preload: __dirname + '/preload.js', backgroundThrottling: false },
+  })
+  const beforeUpgrade = registerProfile()
+  require('./updates').register(ipcMain, win, beforeUpgrade)
+  ipcMain.handle('save-photo', async (_, data) => {
+    if (
+      typeof data !== 'string' ||
+      data.length > 300000 ||
+      !/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(data)
+    )
+      return false
+    const photo = Buffer.from(data.slice(23), 'base64')
+    if (photo[0] !== 255 || photo[1] !== 216) return false
+    try {
+      const result = await dialog.showSaveDialog(win, {
+        title: 'Save photo as',
+        defaultPath: 'TS-Connect-' + Date.now() + '.jpg',
+        filters: [{ name: 'JPEG image', extensions: ['jpg', 'jpeg'] }],
+      })
+      if (result.canceled) return
+      if (!/\.jpe?g$/i.test(result.filePath)) throw Error()
+      await fs.promises.writeFile(result.filePath, photo)
+    } catch {
+      dialog.showErrorBox('Save photo', 'Choose a writable location and a .jpg file name.')
+    }
   })
   win.removeMenu()
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -367,6 +459,8 @@ app.whenReady().then(() => {
   ipcMain.on('send', (_, v) => {
     if (ws?.readyState !== 1) return
     if (!(v instanceof Uint8Array)) {
+      if (v.t === 'mute') ws.muted = v.value
+      if (v.t === 'deafen') ws.deaf = v.value
       if (v.t === 'watch') {
         ws.watching ??= new Set()
         ws.skipped ??= new Set()

@@ -8,6 +8,7 @@ function setVolume(uid, v, save = true) {
   media.mix(uid)
   if (save) {
     localStorage.mix = JSON.stringify(mixPrefs)
+    backupProfile()
     if (state) tree()
   }
 }
@@ -156,6 +157,7 @@ function resetChats() {
   pages.clear()
   pokeQueue.length = 0
   drafts.clear()
+  photos.clear()
   unread.clear()
   avatarCache.clear()
   $('message').value = ''
@@ -180,7 +182,19 @@ function openDM(u) {
   conversations.set(k, u.name)
   selectChat(k)
 }
-async function sendPhoto(file, peer) {
+const photos = new Map()
+function renderAttachment() {
+  const photo = photos.get(tab)
+  $('photoDraft').hidden = !photo
+  const img = $('photoDraft').querySelector('img')
+  if (photo) img.src = photo
+  else img.removeAttribute('src')
+}
+document.getElementById('photoDraft').onclick = () => {
+  photos.delete(tab)
+  renderAttachment()
+}
+async function preparePhoto(file, peer) {
   if (!peer || !file) return
   try {
     if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 12 * 1024 * 1024)
@@ -209,7 +223,9 @@ async function sendPhoto(file, peer) {
       !state.users.some((u) => u.uid === peer.uid && u.id === peer.id)
     )
       return notice('Conversation changed. Select the photo again.')
-    send({ t: 'dm', uid: peer.uid, id: peer.id, photo })
+    photos.set(tab, photo)
+    renderAttachment()
+    $('message').focus()
   } catch (e) {
     notice(e.message)
   }
@@ -219,20 +235,66 @@ document.getElementById('attach').onclick = () => {
   const input = document.createElement('input')
   input.type = 'file'
   input.accept = 'image/jpeg,image/png,image/webp'
-  input.onchange = () => sendPhoto(input.files[0], peer)
+  input.onchange = () => preparePhoto(input.files[0], peer)
   input.click()
 }
 document.getElementById('logs').addEventListener('click', (e) => {
   if (!e.target.matches('.dmPhoto')) return
   const preview = document.createElement('dialog')
   preview.className = 'photoPreview'
-  preview.append(e.target.cloneNode())
-  preview.onclick = () => preview.close()
+  const img = e.target.cloneNode()
+  img.loading = 'eager'
+  preview.innerHTML =
+    '<div class="photoTools"><button title="Zoom out">−</button><button title="Reset zoom">100%</button><button title="Zoom in">+</button><button>Save as…</button><button title="Close">×</button></div><div class="photoScroll"></div>'
+  const frame = preview.lastChild
+  frame.append(img)
+  const [less, reset, more, save, close] = preview.querySelectorAll('button')
+  let scale = 1
+  function zoom(n) {
+    const w = frame.scrollLeft + frame.clientWidth / 2,
+      h = frame.scrollTop + frame.clientHeight / 2
+    const old = scale
+    scale = Math.min(8, Math.max(0.25, n))
+    img.style.width =
+      Math.min(
+        frame.clientWidth,
+        img.naturalWidth,
+        (frame.clientHeight * img.naturalWidth) / img.naturalHeight,
+      ) *
+        scale +
+      'px'
+    reset.textContent = Math.round(100 * scale) + '%'
+    frame.scrollTo(
+      (w * scale) / old - frame.clientWidth / 2,
+      (h * scale) / old - frame.clientHeight / 2,
+    )
+  }
+  img.onload = () => zoom(1)
+  frame.onwheel = (e) => {
+    e.preventDefault()
+    zoom(scale * (e.deltaY < 0 ? 1.25 : 0.8))
+  }
+  less.onclick = () => zoom(scale / 1.25)
+  more.onclick = () => zoom(scale * 1.25)
+  reset.onclick = () => zoom(1)
+  img.ondblclick = () => zoom(scale === 1 ? 2 : 1)
+  close.onclick = () => preview.close()
+  save.onclick = () => bridge.savePhoto(img.src)
+  img.oncontextmenu = (e) => {
+    e.preventDefault()
+    bridge.savePhoto(img.src)
+  }
   preview.onclose = () => preview.remove()
   document.body.append(preview)
   preview.showModal()
 })
+document.getElementById('logs').addEventListener('contextmenu', (e) => {
+  if (!e.target.matches('.dmPhoto')) return
+  e.preventDefault()
+  bridge.savePhoto(e.target.src)
+})
 function showLog() {
+  renderAttachment()
   const direct = tab.startsWith('dm:'),
     partner = direct && state?.users.find((u) => u.uid === tab.slice(3))
   $('attach').hidden = !(partner && state.photos)
@@ -259,7 +321,10 @@ function showLog() {
             (direct &&
             typeof m.photo === 'string' &&
             /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(m.photo)
-              ? '<img class="dmPhoto" alt="Photo" loading="lazy" src="' + m.photo + '">'
+              ? (m.text && m.text !== 'Photo' ? esc(m.text) + '<br>' : '') +
+                '<img class="dmPhoto" alt="Photo" loading="lazy" src="' +
+                m.photo +
+                '">'
               : esc(m.text)) +
             '</bdi>',
         )
@@ -304,6 +369,7 @@ function showLog() {
         if (tab === k) selectChat(me().room)
         else showLog()
         drafts.delete(k)
+        photos.delete(k)
       }
       tabs.append(close)
     }
@@ -321,11 +387,14 @@ function showLog() {
 function compose(e) {
   e.preventDefault()
   const text = $('message').value.trim()
-  if (!state || !text || tab === 'server') return
+  const photo = photos.get(tab)
+  if (!state || (!text && !photo) || tab === 'server') return
   if (tab.startsWith('dm:')) {
     const peer = state.users.find((u) => u.uid === tab.slice(3))
     if (!peer) return notice('User offline')
-    send({ t: 'dm', uid: peer.uid, id: peer.id, text })
+    send({ t: 'dm', uid: peer.uid, id: peer.id, text, photo })
+    photos.delete(tab)
+    renderAttachment()
   } else if (tab === me().room) send({ t: 'chat', text })
   else return
   drafts.delete(tab)
@@ -500,6 +569,7 @@ function bookmarks() {
     : '<p style="padding:10px">Saved servers will appear here.</p>'
   function save() {
     localStorage.books = JSON.stringify(books)
+    backupProfile()
     bookmarks()
   }
   for (const a of entries) {

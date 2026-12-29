@@ -425,14 +425,49 @@ output {
   border-radius: 8px;
   margin: 4px;
 }
-dialog.photoPreview {
-  width: fit-content;
-  max-width: 95vw;
-  padding: 6px;
-  cursor: zoom-out;
+#photoDraft {
+  flex: none;
+  gap: 6px;
+  padding: 3px 7px;
+  background: #383c50;
 }
-.photoPreview img {
+#photoDraft img {
+  width: 48px;
+  height: 34px;
+  object-fit: contain;
+}
+dialog.photoPreview {
+  width: 90vw;
+  max-width: 96vw;
+  height: 88vh;
+  max-height: 96vh;
+  padding: 8px;
+  overflow: hidden;
+}
+.photoTools {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  padding-bottom: 8px;
+}
+.photoTools button {
+  background: #353844;
+}
+.photoTools button:hover {
+  background: #535fde;
+}
+.photoScroll {
+  overflow: auto;
+  width: 100%;
+  height: calc(100% - 48px);
+  background: #111217;
+  display: flex;
+}
+.photoScroll img {
   display: block;
-  max-width: 90vw;
-  max-height: 85vh;
+  flex: none;
+  margin: auto;
+  max-width: none;
+  max-height: none;
+  cursor: zoom-in;
 }

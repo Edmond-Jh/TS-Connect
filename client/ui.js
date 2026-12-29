@@ -101,6 +101,7 @@ function login(addr = localStorage.last || '') {
       books[address] ??= address
       localStorage.books = JSON.stringify(books)
     }
+    backupProfile()
     media.reset()
     media.resume()
     hardMute = deaf = false
@@ -405,8 +406,7 @@ function detail() {
   if ($('assign')) $('assign').onclick = () => assign(u)
 }
 function render() {
-  for (const k of ['permissions', 'role', 'leave', 'mic', 'ears', 'share', 'add'])
-    $(k).disabled = !state
+  for (const k of ['role', 'leave', 'mic', 'ears', 'share', 'add']) $(k).disabled = !state
   $('leave').disabled = !state && !connecting
   $('leave').title = connecting ? 'Cancel connection' : 'Disconnect'
   $('treeTitle').textContent = state ? 'Channels' : 'Bookmarks'
@@ -510,7 +510,19 @@ bridge.on((kind, m) => {
   if (kind === 'data' && m?.t === 'viewers') return media.audience(m.count)
   if (kind === 'congested') return media.congested()
   if (kind === 'data' && m?.t === 'keyframe') return media.keyframe()
-  if (kind === 'update-progress') return updateProgress(m)
+  if (kind === 'resuming') {
+    address = m.address
+    connecting = true
+    hardMute = m.muted
+    deaf = m.deaf
+    media.deafen(deaf)
+    refreshEars()
+    media.resume()
+    media.output().catch(() => notice('Choose another playback device.'))
+    retrying = { room: m.room, attempt: 1 }
+    render()
+    return
+  }
   if (kind === 'screen-pcm') return media.screenAudio(m)
   if (kind === 'audio-ended') {
     media.audioEnded()
@@ -605,13 +617,20 @@ bridge.on((kind, m) => {
       const inRoom = m.users.filter((u) => u.room === me().room)
       const wasHere = (u) => prior.users.find((x) => x.id === u.id && x.room === me().room)
       if (prev.room !== me().room || inRoom.some((u) => !wasHere(u))) media.chime('join')
+      if (
+        prev.room === me().room &&
+        prior.users.some((u) => u.room === prev.room && !inRoom.some((x) => x.id === u.id))
+      )
+        media.chime('leave')
       if (inRoom.some((u) => u.live && !wasHere(u)?.live)) media.chime('share')
     }
     connecting = false
     if (!prev) {
+      media.chime('join')
       if (books[address] === address) {
         books[address] = state.name
         localStorage.books = JSON.stringify(books)
+        backupProfile()
       }
       bindKeys()
       publish()
@@ -655,14 +674,14 @@ setInterval(() => {
 $('composer').onsubmit = compose
 for (const b of document.querySelectorAll('[data-icon]'))
   b.innerHTML = btn(b.dataset.icon, b.textContent)
-$('open').onclick = $('connect').onclick = () => {
+$('connect').onclick = () => {
   if (retrying) return bridge.quit()
   login()
   if (!state) $('home').elements.address.focus()
 }
 $('leave').onclick = () => bridge.quit()
 $('favorites').onclick = bookmarks
-$('role').onclick = $('permissions').onclick = permissions
+$('role').onclick = permissions
 $('add').onclick = () => create()
 $('ears').onclick = () => {
   if (!deaf && prefs.mode === 'open') hardMute = !requestOn
@@ -682,7 +701,7 @@ function refreshEars() {
   $('ears').title = deaf ? 'Undeafen' : 'Deafen'
 }
 $('mic').onclick = toggleMic
-$('settings').onclick = $('config').onclick = () => setup()
+$('settings').onclick = () => setup()
 $('share').onclick = async () => {
   if (me().live) {
     media.stopScreen()
@@ -728,3 +747,5 @@ render()
 log('server', 'TS Connect is ready.')
 
 if (!localStorage.preferences) setup(true)
+else backupProfile()
+bridge.ready(prefs.name)
